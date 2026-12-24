@@ -60,6 +60,21 @@ lettura/scrittura dei record del supporto.
 - AES in `CogesAES.dll` (DCPcrypt): usato solo per 6 stringhe di configurazione dell'app con
   chiavi hardcoded, non per il protocollo K4U ne' per le chiavette.
 
+## Aggiornamento firmware del K4U (dal manuale "Terminale K4U Analyzer rel. 3.2")
+
+- Il K4U Analyzer ha un microprocessore con memoria Flash (U6) e due canali di aggiornamento:
+  1. **Softkey / USB Softkey** (chiave di servizio E.C.S. CL): il firmware viene programmato sulla
+     Softkey con `FlashManager`, poi la chiave inserita nel K4U in modalita' Stand Alone aggiorna il
+     microprocessore. Il K4U mostra la versione software ("Stand Alone * x.y.zz ...") o "Error".
+  2. **PC**: si apre il terminale, si collega un connettore **Modu2 10 vie al connettore J9** della
+     scheda di controllo (cablaggio seriale con DB9 maschio + Molex 4 vie per alimentazione, schema
+     a pag. 42 del manuale: +12V, Rx/Tx, GND), si avvia `FlashManager` sul PC, si attendono le
+     operazioni, si scollega il Modu2 da J9 e si riavvia il K4U. Il connettore va tolto a fine
+     aggiornamento per non entrare in modalita' programmazione durante l'uso normale.
+- Non esiste un download pubblico del firmware K4U: e' distribuito tramite l'area tecnica Coges
+  (login SAT) o Softkey. Per ottenerlo: dump della Flash U6 di un K4U fisico (programmatore su J9 /
+  chip) oppure cattura del flashing tramite FlashManager.
+
 ## Note per il reverse del Lock ID
 
 - Il comando `73` (`TRW24bitChkSPrtz`) e' il candidato principale per la scrittura della parte
