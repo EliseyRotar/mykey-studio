@@ -102,8 +102,13 @@ nel thread; il thread coincide come data con l'upload del sample su ANY.RUN (27/
 
 ## Come ottenere una copia (canali non automatizzabili da qui)
 
-1. Area tecnica SAT Coges (account centro assistenza / rivenditore Coges) -> download ufficiale
-   `KeyDBasePlus` (unico canale certo).
+1. Area tecnica SAT Coges (account centro assistenza / rivenditore Coges) -> canale ufficiale
+   plausibile, **contenuto non verificato**: `coges.eu/it/sat-login/` mostra solo un iframe di login
+   (`customer-site.coges.eu/Account/Login?idINLINE`, form Email/Password, nessun download pubblico);
+   la registrazione (`coges.eu/it/registrazione-sat/`) richiede che un tecnico Coges elabori la
+   richiesta di credenziali (`customer-site.coges.eu/Account/Register` risponde 500). Il vecchio
+   portale `login.coges.it/jsp/it/download/index.jsp` (snapshot Wayback 2021) era anch'esso dietro
+   login e in chiaro esponeva solo `IT0113 - Programmazione lettori di banconote Eureka`.
 2. Ticket/email a Coges technical support (contatto pubblicato: `technical.support@coges.eu`) per
    richiedere installer e chiave database.
 3. Account ANY.RUN autenticato con piano che consente il download sample (+ risoluzione Turnstile).
