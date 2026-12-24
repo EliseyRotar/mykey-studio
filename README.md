@@ -8,19 +8,51 @@ Include:
 - patch credito offline o su tag (calcolo + scrittura con backup e verifica readback);
 - backend hardware: **ACR122U via PC/SC** (protocollo PN532 diretto), **Proxmark3 Iceman** (`hf 14b`), **libnfc/nfc-srix-tools** (`srix-dump`/`srix-restore`), **file** (dump JSON/BIN);
 - GUI CustomTkinter con fallback Tkinter/ttk;
+- **TUI interattiva** a schermo intero (menu a frecce/Invio e scorciatoie, senza digitare comandi) con launcher unico GUI/CLI;
 - suite di test (`pytest`) con emulatore PN532/ACR122U, Proxmark3 e srix-tools.
+
+## Avvio unico
+
+```bash
+python mikav5.py                 # selettore interattivo: GUI · CLI (TUI) · CLI classica · Self-test · Esci
+python mikav5.py --gui           # interfaccia grafica
+python mikav5.py --tui           # TUI interattiva a schermo intero
+python mikav5.py --tui --file dumps/chiave1.json
+python mikav5.py --tui --check   # verifica rendering senza terminale interattivo
+python mikav5.py --classic ...   # oppure: python mikav5.py <comando> ...  (CLI classica)
+python -m mykey_studio           # equivalente a python mikav5.py
+```
+
+Senza argomenti e con terminale interattivo si apre il selettore (↑↓/Invio, oppure 1-5, G/C/S/Q). Se stdin/stdout non sono un tty viene stampato l'aiuto e la CLI classica resta invariata.
+
+## TUI
+
+Menu a due colonne: voci raggruppate (LETTURA, ANALISI, SCRITTURA, BACKEND, SISTEMA) a sinistra; a destra STATO (backend, UID, dump, credito, Lock ID, patch), ANTEPRIMA della voce selezionata/analisi e LOG in tempo reale. Navigazione con ↑↓/PgUp/PgDn/Home/End, Invio esegue, Esc annulla; scorciatoie dirette in evidenza su ogni voce e nella barra in basso.
+
+- **LETTURA**: leggi tag (dump completo, salvataggio automatico in `dumps/`), leggi intervallo di blocchi, carica dump, salva dump.
+- **ANALISI**: analisi legacy MyKey (credito, key ID, OTP, vendor, session key, storico, Lock ID, verdetto), mappa blocchi, brute-force checksum, diff tra due dump, codifica credito.
+- **SCRITTURA**: patch credito con anteprima (form credito/data) e scelta applica al tag / salva dump patchato offline / torna; applica patch già calcolata; salva dump patchato offline; scrivi blocco singolo con backup e readback; verifica tag contro dump; ripristino dump sul tag; tear plan.
+- **BACKEND**: connetti/cambia (PC/SC ACR122U, libnfc, Proxmark3, file), info lettore/tag, disconnetti.
+- **SISTEMA**: elenco backup in `dumps/`, self-test, log completo, guida rapida, esci.
+- Dialoghi modali: elenchi a scelta con descrizione, moduli a più campi con validazione (cursore, Backspace, Tab), conferme Sì/No (Y/N), report scrollabili e file picker (cartelle, `*.json`/`*.bin`, percorso digitato con G).
+- Le operazioni lunghe girano in un thread con spinner e avanzamento; errori backend mostrati in dialogo e registrati nei log.
+- Scorciatoie menu: `L` leggi tutto, `R` intervallo, `F` carica, `S` salva, `A` analisi, `M` mappa, `K` checksum, `D` diff, `E` encoding, `P` patch, `W` applica patch, `O` patch offline, `B` scrivi blocco, `V` verifica, `T` ripristina, `J` tear plan, `C` connetti, `I` info, `N` disconnetti, `U` backup, `?` self-test, `G` log, `H` guida, `Q` esci.
+- Richiede un terminale interattivo (tty), minimo 80x24 caratteri; su Windows abilita VT e UTF-8, su POSIX Raw mode + ripristino terminale in uscita.
 
 ## Struttura
 
 ```
-mikav5.py              shim CLI (mykey_studio.cli)
+mikav5.py              shim launcher (selettore GUI/CLI) + CLI classica con argomenti
 mikav5_gui.py          shim GUI (mykey_studio.gui)
 src/mykey_studio/
   core.py              dump format, mappa blocchi, checksum, formato legacy MyKey
   backends.py          PCSCCBackend, LibNFCBackend, PM3Backend, FileBackend
   cli.py               sottocomandi CLI
   gui.py               GUI CustomTkinter / Tkinter
-tests/                 pytest (core, backends con mock, CLI)
+  tui.py               TUI interattiva (terminale, menu, dialoghi, azioni)
+  launcher.py          selettore modalità e dispatch
+  __main__.py          entry point python -m mykey_studio
+tests/                 pytest (core, backends con mock, CLI, TUI/launcher)
 docs/                  protocollo, procedura dump, stato Lock ID
 dumps/                 locale, ignorato da git (mai committare dump/chiavi)
 ```
@@ -127,6 +159,8 @@ python mikav5_gui.py --selftest
 
 Aree: connessione backend (pcsc/libnfc/pm3/file), tabella blocchi con ruolo/note, analisi legacy, calcolo/applicazione patch credito (tag o file), scrittura singolo blocco, backup/restore.
 
+L'area di testo usa `TextArea` (tk.Text + scrollbar propria) e non `CTkTextbox`: in CustomTkinter 6.0.0 il loop interno `_check_if_scrollbars_needed` del `CTkTextbox` solleva eccezioni nel callback `after` su Python 3.14 (`_apply_argument_scaling`).
+
 ## Test
 
 ```bash
@@ -135,7 +169,7 @@ python mikav5.py selftest
 ruff check src tests mikav5.py mikav5_gui.py
 ```
 
-I test hardware-free coprono: vettore Proxmark3 completo, patch credito, mappa blocchi, checksum, dump JSON/BIN, `PCSCCBackend` (T=1, T=0 con `61 XX` + GET RESPONSE, DIRECT via `SCardControl`, configurazione registri ISO14443B2SR, continuazione MI, write con timeout e verifica readback), `LibNFCBackend` (srix-dump/restore, fallback parsing stdout), `PM3Backend` (info/rdbl/wrbl) e tutti i comandi CLI.
+I test hardware-free coprono: vettore Proxmark3 completo, patch credito, mappa blocchi, checksum, dump JSON/BIN, `PCSCCBackend` (T=1, T=0 con `61 XX` + GET RESPONSE, DIRECT via `SCardControl`, configurazione registri ISO14443B2SR, continuazione MI, write con timeout e verifica readback), `LibNFCBackend` (srix-dump/restore, fallback parsing stdout), `PM3Backend` (info/rdbl/wrbl), tutti i comandi CLI, TUI (rendering, navigazione, dialoghi, flussi lettura/scrittura/verify/restore con tag finto) e launcher.
 
 ## Stato Lock ID
 

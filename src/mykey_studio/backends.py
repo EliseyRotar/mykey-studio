@@ -696,6 +696,14 @@ class FileBackend(TagBackend):
         return {"backend": self.name, "path": str(self.path)}
 
 
+def list_readers() -> list[str]:
+    try:
+        from smartcard.System import readers
+    except Exception as ex:
+        raise BackendError("pyscard non disponibile. Installa: pip install pyscard") from ex
+    return [str(r) for r in readers()]
+
+
 def get_backend(name: str, **kwargs) -> TagBackend:
     name = (name or "").lower()
     if name == "pcsc":

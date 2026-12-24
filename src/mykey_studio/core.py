@@ -15,7 +15,7 @@ import struct
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-VERSION = "6.0.0"
+VERSION = "6.1.0"
 BLOCK_SIZE = 4
 SRIX4K_BLOCKS = 128  # 512 byte
 SRIX4K_UID_LEN = 8

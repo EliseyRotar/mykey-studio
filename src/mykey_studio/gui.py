@@ -51,6 +51,88 @@ from mykey_studio.core import (
 # ------------------------------------------------------------------ adattatori UI
 
 
+class TextArea:
+    """Area di testo con scrollbar propria (tk.Text + scrollbar).
+
+    Sostituisce CTkTextbox, il cui loop interno `_check_if_scrollbars_needed`
+    in CustomTkinter 6.0.0 solleva eccezioni nel callback `after` su Python
+    3.14 (grid della scrollbar -> _apply_argument_scaling).
+    """
+
+    def __init__(self, parent: tk.Misc, height: int = 8, **kw: object):
+        if HAVE_CTK:
+            self.frame = ctk.CTkFrame(parent, fg_color=("#ffffff", "#1f1f1f"), corner_radius=6)
+            bg, fg, sel = "#1f1f1f", "#e6e6e6", "#264f78"
+            text_kw: dict = {
+                "height": height, "wrap": "word", "relief": "flat", "borderwidth": 0,
+                "highlightthickness": 0, "bg": bg, "fg": fg, "insertbackground": fg,
+                "selectbackground": sel, "padx": 6, "pady": 6, "font": ("Consolas", 10),
+                "undo": False,
+            }
+            for key in ("state", "wrap"):
+                if key in kw:
+                    text_kw[key] = kw[key]
+            self._text = tk.Text(self.frame, **text_kw)
+            self._scroll = ctk.CTkScrollbar(
+                self.frame, command=self._text.yview,
+                fg_color="transparent",
+                button_color=("#3a7ebf", "#3a7ebf"),
+                button_hover_color=("#4a8ed0", "#4a8ed0"),
+            )
+            self._text.configure(yscrollcommand=self._scroll.set)
+            self._text.pack(side="left", fill="both", expand=True, padx=(6, 0), pady=6)
+            self._scroll.pack(side="right", fill="y", padx=(2, 4), pady=6)
+        else:
+            self.frame = ttk.Frame(parent)
+            self._text = tk.Text(self.frame, height=height, wrap="word", relief="sunken", borderwidth=1, **kw)
+            self._scroll = ttk.Scrollbar(self.frame, orient="vertical", command=self._text.yview)
+            self._text.configure(yscrollcommand=self._scroll.set)
+            self._text.pack(side="left", fill="both", expand=True)
+            self._scroll.pack(side="right", fill="y")
+
+    # geometria delegata al frame contenitore
+    def pack(self, **kw: object) -> None:
+        self.frame.pack(**kw)
+
+    def grid(self, **kw: object) -> None:
+        self.frame.grid(**kw)
+
+    def place(self, **kw: object) -> None:
+        self.frame.place(**kw)
+
+    def pack_forget(self) -> None:
+        self.frame.pack_forget()
+
+    def grid_forget(self) -> None:
+        self.frame.grid_forget()
+
+    # API minimale di tk.Text / CTkTextbox usata dalla GUI
+    def insert(self, index: str, text: str, *tags: str) -> None:
+        self._text.insert(index, text, *tags)
+        self._text.see("end")
+
+    def delete(self, start: str, end: str | None = None) -> None:
+        self._text.delete(start, end)
+
+    def see(self, index: str) -> None:
+        self._text.see(index)
+
+    def configure(self, **kw: object) -> None:
+        self._text.configure(**kw)
+
+    def yview(self, *args: object) -> object:
+        return self._text.yview(*args)
+
+    def bind(self, *args: object, **kw: object) -> object:
+        return self._text.bind(*args, **kw)
+
+    def focus_set(self) -> None:
+        self._text.focus_set()
+
+    def winfo_exists(self) -> bool:
+        return bool(self._text.winfo_exists())
+
+
 class Widgets:
     """Piccolo strato di compatibilita' tra CustomTkinter e Tkinter/ttk."""
 
@@ -88,12 +170,10 @@ class Widgets:
             w.bind("<<ComboboxSelected>>", lambda _e: command(var.get()))
         return w
 
-    def textbox(self, parent: tk.Misc, height: int = 8, **kw) -> tk.Text:
-        if HAVE_CTK:
-            return ctk.CTkTextbox(parent, height=height, **kw)
-        return tk.Text(parent, height=height, relief="sunken", borderwidth=1, **kw)
+    def textbox(self, parent: tk.Misc, height: int = 8, **kw: object) -> TextArea:
+        return TextArea(parent, height=height, **kw)
 
-    def set_text(self, widget: tk.Text, text: str) -> None:
+    def set_text(self, widget: TextArea, text: str) -> None:
         widget.delete("1.0", "end")
         widget.insert("1.0", text)
         try:

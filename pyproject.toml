@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mykey-studio"
-version = "6.0.0"
+version = "6.1.0"
 description = "Dump/parse/write tool per chiavi Coges MyKey (SRIX4K/ST25TB04K ISO14443-B) con ACR122U, PN532, Proxmark3 e libnfc"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -25,7 +25,9 @@ gui = ["customtkinter>=5.2"]
 dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]
-mykey-studio = "mykey_studio.cli:main"
+mykey-studio = "mykey_studio.launcher:main"
+mykey-studio-cli = "mykey_studio.cli:main"
+mykey-studio-tui = "mykey_studio.tui:main"
 mykey-studio-gui = "mykey_studio.gui:main"
 
 [tool.setuptools.packages.find]
