@@ -92,6 +92,14 @@ riferimenti pubblici per ricerche su altri sandbox/mirror.
   `https://infovend.ru/forum/files/file/808-coges-kumullyativnyy-pak/?do=download` richiede login/registrazione;
   nessun URL diretto pubblico.
 
+## Testimonianze forum (Inforge 607001)
+
+Thread `disassembling-keydbaseplus-per-studio-lock-id.607001` (4 nov 2021, in `docs/research/inforge/corpus_all.md`):
+l'utente `solletichino999` dichiara di avere una copia di KeyDBasePlus (ottenuta privatamente) e di averla
+disassemblata con Ghidra, affermando che contiene l'algoritmo del Lock ID; offre il software solo in privato
+via Telegram (insieme a un proprio tool C del 2014, Linux+libnfc). Nessun allegato, link o dettaglio tecnico
+nel thread; il thread coincide come data con l'upload del sample su ANY.RUN (27/11/2021).
+
 ## Come ottenere una copia (canali non automatizzabili da qui)
 
 1. Area tecnica SAT Coges (account centro assistenza / rivenditore Coges) -> download ufficiale
