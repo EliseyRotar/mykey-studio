@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+build/
+dist/
+
+# dump, backup e chiavi: mai nel repo
+dumps/
+*.bin
+*.working.json
+*.patched.json
+keys/
+*.key
+
+# directory di lavoro / ricerca locale (manualistica e sorgenti di terzi)
+mikai/
+research_*/
+docs/manuals/
+docs/research/
+mikav5_deliverable.md
+_*.txt
+_*.md

@@ -1,0 +1,146 @@
+# mykey-studio
+
+Tool Python (CLI + GUI) per leggere, analizzare e scrivere chiavi **Coges MyKey** basate su **SRIX4K / ST25TB04K** (ISO/IEC 14443-B, 128 blocchi da 4 byte = 512 byte).
+
+Include:
+
+- decodifica del formato **legacy MyKey/libmikai** (chiave di sessione, credito `0x21/0x25`, credito precedente `0x23/0x27`, contatore OTP, key ID, storico transazioni `0x34..0x3B`, puntatore `0x3C`, marker Lock ID);
+- patch credito offline o su tag (calcolo + scrittura con backup e verifica readback);
+- backend hardware: **ACR122U via PC/SC** (protocollo PN532 diretto), **Proxmark3 Iceman** (`hf 14b`), **libnfc/nfc-srix-tools** (`srix-dump`/`srix-restore`), **file** (dump JSON/BIN);
+- GUI CustomTkinter con fallback Tkinter/ttk;
+- suite di test (`pytest`) con emulatore PN532/ACR122U, Proxmark3 e srix-tools.
+
+## Struttura
+
+```
+mikav5.py              shim CLI (mykey_studio.cli)
+mikav5_gui.py          shim GUI (mykey_studio.gui)
+src/mykey_studio/
+  core.py              dump format, mappa blocchi, checksum, formato legacy MyKey
+  backends.py          PCSCCBackend, LibNFCBackend, PM3Backend, FileBackend
+  cli.py               sottocomandi CLI
+  gui.py               GUI CustomTkinter / Tkinter
+tests/                 pytest (core, backends con mock, CLI)
+docs/                  protocollo, procedura dump, stato Lock ID
+dumps/                 locale, ignorato da git (mai committare dump/chiavi)
+```
+
+## Installazione
+
+```bash
+python -m venv .venv
+. .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+# oppure come pacchetto:
+pip install -e ".[pcsc,gui,dev]"
+```
+
+Requisiti per backend:
+
+| Backend | Requisiti |
+|---|---|
+| `pcsc` | pyscard + driver lettore (ACS `acsdrv` su Windows, `pcscd` + `libpcsclite` su Linux) + ACR122U |
+| `libnfc` | `srix-dump`, `srix-read`, `srix-restore` nel PATH ([nfc-srix-tools](https://github.com/giacomoferretti/nfc-srix-tools)) |
+| `pm3` | client Proxmark3 Iceman (`pm3` o `--pm3 <path>`, `--pm3-port COM5` / `/dev/ttyACM0`) |
+| `file` | solo dump JSON/BIN |
+
+## CLI
+
+Esempi:
+
+```bash
+python mikav5.py selftest
+python mikav5.py info --backend pcsc
+python mikav5.py dump --backend pcsc --blocks 0-127 --out dumps/chiave1
+python mikav5.py parse --in dumps/chiave1.json
+python mikav5.py decode-mikai --in dumps/chiave1.json
+python mikav5.py decode-mikai --in dumps/chiave1.json --json
+python mikav5.py map
+python mikav5.py map --in dumps/chiave1.json
+python mikav5.py diff --a dumps/pre.json --b dumps/post.json
+python mikav5.py checksum --in dumps/chiave1.json
+python mikav5.py encode-credit --cents 1234 --encoding low16_direct
+python mikav5.py tearplan --block 6 --value 800
+```
+
+Patch credito legacy offline:
+
+```bash
+python mikav5.py patch-credit --in dumps/chiave1.json --out dumps/chiave1_patched --cents 1234
+```
+
+Scrittura:
+
+```bash
+# singolo blocco (backup automatico, verifica readback)
+python mikav5.py write --backend pcsc --block 0x21 --hex 666212DA --ref dumps/chiave1.json
+
+# patch credito legacy sul tag
+python mikav5.py patch-credit --backend pcsc --cents 1234 --read-blocks 0-63 --yes
+
+# restore / verify da dump
+python mikav5.py restore --backend pcsc --from dumps/chiave1.json --blocks 0-63 --yes
+python mikav5.py verify  --backend pcsc --against dumps/chiave1.json --blocks 0-63
+```
+
+Backend `file` (senza hardware):
+
+```bash
+python mikav5.py dump --backend file --file dumps/chiave1.json --blocks 0-63 --out dumps/copia
+python mikav5.py verify --backend file --file dumps/chiave1.json --against dumps/chiave1.json --blocks 0-7
+```
+
+Backend `libnfc`: usa `srix-dump -y -u -t x4k <tmp.bin>` per leggere e `srix-restore -y -t x4k <tmp.bin>` per scrivere (write_block rilegge il dump, modifica un blocco, ripristina e verifica con `srix-dump`).
+
+Backend `pm3`: `hf 14b info`, `hf 14b rdbl -b N`, `hf 14b wrbl -b N -d 4BYTEHEX`.
+
+## Formato dump
+
+- JSON (`mikav5.dump.v1`): `uid`, `chip`, `meta`, `blocks` con chiavi esadecimali decimali (`"0"`..`"127"`) e 8 hex char per blocco; BIN affiancato = blocchi concatenati (4 byte per blocco) dall'indice minimo al massimo.
+- Ordine byte di ogni blocco: ordine di trasmissione via aria SRIX/ST25TB (stesso layout di `parsemykey.c` e dei dump Proxmark3). Il blocco è interpretato come word big-endian (`MemBeToUint4byte`).
+- UID: 8 byte in ordine display (es. `D0021A7B449012E1`); `GET_UID` SRIX restituisce i byte in ordine inverso (`raw[::-1]`).
+
+## Formato legacy MyKey (verificato)
+
+Algoritmo ricostruito da `parsemykey.c` (Proxmark3) e libmikai, verificato contro il vettore di selftest di Proxmark3 (`D0021F673CB26556`, vendor reset `0xFEDC0123`, OTP 1, session key `0xA5639618`, 48/48 checksum blocchi, credito 0):
+
+- scramble `encode_decode_block_mikai()` (involuzione): mescola i nibble/bit come in `parsemykey.c`;
+- checksum blocco: `((0xFF - blockno - somma_nibble_low24) & 0xFF) << 24 | (word & 0xFFFFFF)`;
+- OTP: `otp = (~bswap32(block6) + 1) & 0xFFFFFFFF`;
+- vendor: `((decode(0x18) & 0xFFFF) << 16) | (decode(0x19) & 0xFFFF)`;
+- session key: `sk = (uid_low32 * (vendor + 1) * otp) & 0xFFFFFFFF`;
+- credito `0x21/0x25`: `decode(raw ^ sk)` (con CRC valido → credito in centesimi nei 16 bit bassi);
+- credito precedente `0x23/0x27`: `decode(raw)` senza XOR;
+- puntatore transazioni `0x3C`: `decode(raw ^ (keyid & 0xFFFFFF))` con CRC valido, slot = `(dec >> 16) & 0xFF`;
+- storico `0x34..0x3B` (8 slot): `day<<27 | month<<23 | year<<16 | credit` (anno = 2000+);
+- Lock ID marker: `block[5][3] == 0x7F`; `lockid_active = marker and not credit_ok`.
+
+`patch-credit` riscrive `0x21`, `0x25` (nuovo credito), `0x23`, `0x27` (vecchio credito), lo slot storico successivo e `0x3C`.
+
+## GUI
+
+```bash
+python mikav5_gui.py --file dumps/chiave1.json
+python mikav5_gui.py --check      # verifica costruzione UI ed esce
+python mikav5_gui.py --selftest
+```
+
+Aree: connessione backend (pcsc/libnfc/pm3/file), tabella blocchi con ruolo/note, analisi legacy, calcolo/applicazione patch credito (tag o file), scrittura singolo blocco, backup/restore.
+
+## Test
+
+```bash
+python -m pytest
+python mikav5.py selftest
+ruff check src tests mikav5.py mikav5_gui.py
+```
+
+I test hardware-free coprono: vettore Proxmark3 completo, patch credito, mappa blocchi, checksum, dump JSON/BIN, `PCSCCBackend` (T=1, T=0 con `61 XX` + GET RESPONSE, DIRECT via `SCardControl`, configurazione registri ISO14443B2SR, continuazione MI, write con timeout e verifica readback), `LibNFCBackend` (srix-dump/restore, fallback parsing stdout), `PM3Backend` (info/rdbl/wrbl) e tutti i comandi CLI.
+
+## Stato Lock ID
+
+Il formato con Lock ID attivo (`block 5` low byte `0x7F`, CRC credito legacy non valido) non è ancora decodificato: vedi `docs/LOCK_ID_STATO.md`. Senza dump di chiavi nuove/pre-post macchinetta lo studio non può proseguire.
+
+## Licenza
+
+MIT - vedi [LICENSE](LICENSE).

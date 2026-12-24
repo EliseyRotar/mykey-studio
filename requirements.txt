@@ -1,0 +1,8 @@
+# mykey-studio - dipendenze runtime
+# Backend PC/SC (ACR122U): richiede pyscard + driver ACS (Windows) o pcscd + libpcsclite (Linux)
+pyscard>=2.0
+# GUI (fallback automatico a Tkinter/ttk se assente)
+customtkinter>=5.2
+# Sviluppo/test
+pytest>=8.0
+ruff>=0.6

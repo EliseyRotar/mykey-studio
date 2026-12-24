@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import pytest
+
+from mykey_studio import core
+from mykey_studio.core import (
+    BLOCK_SIZE,
+    SRIX4K_BLOCKS,
+    blocks_from_arg,
+    build_selftest_dump,
+    calculate_block_checksum_mikai,
+    encode_decode_block_mikai,
+    infer_uid,
+    load_dump,
+    mikai_analyze,
+    mikai_plan_credit,
+    parse_hex,
+    run_selftest,
+    save_dump,
+)
+
+
+def test_selftest_passes():
+    assert run_selftest(echo=False) == 0
+
+
+def test_selftest_vector_fields():
+    d = build_selftest_dump()
+    assert len(d.blocks) == SRIX4K_BLOCKS
+    an = mikai_analyze(d)
+    assert an["available"] is True
+    assert an["vendor"] == "0xFEDC0123"
+    assert an["otp"] == "0x00000001"
+    assert an["session_key"] == "0xA5639618"
+    assert an["credit_ok"] is True and an["credit_cents"] == 0
+    assert an["block_checks"] == {"ok": 48, "total": 48}
+    assert an["lockid_marker"] is False and an["lockid_active"] is False
+    assert an["keyid_ok"] is True
+    assert an["tx_pointer"] is None
+
+
+@pytest.mark.parametrize("enc,dec", [(0xC04F42C5, 0xD7003139), (0xC1484807, 0xD4002943), (0xC0C60848, 0xF1001A20)])
+def test_scramble_involution(enc, dec):
+    assert encode_decode_block_mikai(enc) == dec
+    assert encode_decode_block_mikai(dec) == enc
+
+
+def test_checksum_function():
+    v = calculate_block_checksum_mikai(0x00000000, 0x10)
+    assert v == 0xEF000000
+
+
+def test_patch_plan_roundtrip():
+    d = build_selftest_dump()
+    plan = mikai_plan_credit(d, 1234, day=23, month=12, year=26)
+    assert plan["slot"] == 0
+    for k, hx in plan["blocks"].items():
+        d.set_block(int(k), bytes.fromhex(hx))
+    an = mikai_analyze(d)
+    assert an["credit_ok"] and an["credit_cents"] == 1234
+    assert an["prev_cents"] == 0
+    assert an["tx_pointer"] == 0
+    assert an["transactions"][0]["current"] is True
+
+
+def test_patch_requires_valid_credit():
+    d = build_selftest_dump()
+    d.set_block(0x21, b"\x00\x00\x00\x00")
+    d.set_block(0x25, b"\x00\x00\x00\x00")
+    with pytest.raises(ValueError):
+        mikai_plan_credit(d, 100)
+
+
+def test_save_and_load_dump(tmp_path):
+    d = build_selftest_dump()
+    jp, bp = save_dump(d, tmp_path / "x")
+    assert jp.exists() and bp.exists() and bp.stat().st_size == SRIX4K_BLOCKS * BLOCK_SIZE
+    d2 = load_dump(jp)
+    assert d2.blocks == d.blocks and d2.uid == d.uid
+    d3 = load_dump(bp)
+    assert d3.blocks == d.blocks
+
+
+def test_infer_uid_from_dump():
+    d = build_selftest_dump()
+    d.uid = "UNKNOWN"
+    assert infer_uid(d) == "UNKNOWN"
+    d.set_block(0, bytes.fromhex("D0021A7B"))
+    d.set_block(1, bytes.fromhex("449012E1"))
+    assert infer_uid(d) == "D0021A7B449012E1"
+
+
+def test_blocks_from_arg():
+    assert blocks_from_arg("0,1,5-7") == [0, 1, 5, 6, 7]
+    assert blocks_from_arg("0-0") == [0]
+    assert len(blocks_from_arg("all")) == SRIX4K_BLOCKS
+
+
+def test_parse_hex_invalid():
+    with pytest.raises(ValueError):
+        parse_hex("ZZ")
+    with pytest.raises(ValueError):
+        parse_hex("ABC")
+    assert parse_hex(" 0xDE AD BE EF ") == bytes.fromhex("DEADBEEF")
+
+
+def test_lockid_marker_active_verdict():
+    d = build_selftest_dump()
+    d.set_block(5, b"\x00\x00\x00\x7F")
+    d.set_block(0x21, b"\x11\x22\x33\x44")
+    d.set_block(0x25, b"\x11\x22\x33\x45")
+    an = mikai_analyze(d)
+    assert an["lockid_marker"] is True
+    assert an["lockid_active"] is True
+    assert "LOCK ID" in an["verdict"]
+
+
+def test_credit_encodings():
+    assert core.CREDIT_ENCODINGS["low16_direct"](1234).hex().upper() == "D204FFFF"
+    assert core.CREDIT_ENCODINGS["le32_direct"](1234).hex().upper() == "D2040000"
+    assert core.CREDIT_ENCODINGS["low16_dec"](0).hex().upper() == "FFFFFFFF"
+    assert core.CREDIT_ENCODINGS["low16_dec"](1234).hex().upper() == "2DFBFFFF"
