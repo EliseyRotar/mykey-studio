@@ -107,7 +107,7 @@ def _plain_help() -> int:
 
 def select_mode(term: object | None = None, keys: object | None = None) -> str:
     """Mostra il selettore di modalità e ritorna la chiave della modalità scelta."""
-    owns = term is None or keys is None
+    own_keys = keys is None
     if term is None:
         if not sys.stdin.isatty() or not sys.stdout.isatty():
             return "plain"
@@ -155,7 +155,7 @@ def select_mode(term: object | None = None, keys: object | None = None) -> str:
         return "quit"
     finally:
         term.leave()
-        if owns and isinstance(keys, PosixKeys):
+        if own_keys and isinstance(keys, PosixKeys):
             keys.close()
 
 

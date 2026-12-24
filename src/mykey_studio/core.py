@@ -15,7 +15,7 @@ import struct
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-VERSION = "6.1.0"
+VERSION = "6.2.0"
 BLOCK_SIZE = 4
 SRIX4K_BLOCKS = 128  # 512 byte
 SRIX4K_UID_LEN = 8
@@ -79,7 +79,7 @@ def hx(b: bytes) -> str:
 
 
 def parse_hex(s: str) -> bytes:
-    s = s.strip().replace(" ", "").replace("0x", "").replace("_", "")
+    s = s.strip().replace(" ", "").replace("0x", "").replace("0X", "").replace("_", "")
     if len(s) % 2:
         raise ValueError(f"hex length dispari: {s!r}")
     try:
@@ -124,20 +124,45 @@ def sha256_bytes(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
+def _block_number(tok: str) -> int:
+    t = tok.strip()
+    if not t:
+        raise ValueError("numero di blocco mancante")
+    try:
+        if t.lower().startswith(("0x", "+0x", "0o", "0b", "+0o", "+0b")):
+            return int(t, 0)
+        return int(t, 10)
+    except ValueError as ex:
+        raise ValueError(f"numero di blocco non valido: {tok!r}") from ex
+
+
 def blocks_from_arg(arg: str) -> list[int]:
-    arg = arg.strip()
+    if arg is None:
+        raise ValueError("intervallo blocchi mancante")
+    arg = str(arg).strip()
+    if not arg:
+        raise ValueError("intervallo blocchi vuoto")
     if arg.lower() == "all":
         return list(range(SRIX4K_BLOCKS))
     out: list[int] = []
     for part in arg.split(","):
         part = part.strip()
         if not part:
-            continue
+            raise ValueError(f"intervallo blocchi non valido: {arg!r}")
         if "-" in part:
-            a, b = part.split("-", 1)
-            out.extend(range(int(a), int(b) + 1))
+            a_s, b_s = part.split("-", 1)
+            if not a_s.strip() or not b_s.strip():
+                raise ValueError(f"intervallo blocchi non valido: {part!r}")
+            a = _block_number(a_s)
+            b = _block_number(b_s)
+            if a > b:
+                raise ValueError(f"intervallo invertito: {part!r}")
+            out.extend(range(a, b + 1))
         else:
-            out.append(int(part))
+            out.append(_block_number(part))
+    bad = [x for x in out if not (0 <= x < SRIX4K_BLOCKS)]
+    if bad:
+        raise ValueError(f"blocchi fuori range 0..{SRIX4K_BLOCKS - 1}: {', '.join(str(x) for x in bad[:8])}")
     seen = set()
     res = []
     for x in out:
@@ -188,18 +213,28 @@ class Dump:
 
     @staticmethod
     def from_json(obj: dict) -> Dump:
-        if "blocks" not in obj:
+        if not isinstance(obj, dict) or "blocks" not in obj:
             raise ValueError("dump JSON senza campo blocks")
+        if not isinstance(obj["blocks"], dict):
+            raise TypeError("dump JSON: campo blocks non e' un oggetto")
         blocks: dict[int, str] = {}
         for k, v in obj["blocks"].items():
-            idx = int(k)
+            try:
+                idx = int(str(k), 0) if str(k).strip().lower().startswith("0x") else int(str(k))
+            except ValueError as ex:
+                raise ValueError(f"indice blocco non valido nel dump: {k!r}") from ex
+            if not (0 <= idx < SRIX4K_BLOCKS):
+                raise ValueError(f"indice blocco fuori range 0..{SRIX4K_BLOCKS - 1}: {idx}")
+            if idx in blocks:
+                raise ValueError(f"blocco duplicato nel dump: {idx}")
             data = parse_hex(str(v))
             if len(data) != BLOCK_SIZE:
                 raise ValueError(f"blocco {idx} non 4 byte: {v!r}")
             blocks[idx] = data.hex().upper()
         uid = str(obj.get("uid", "UNKNOWN")).upper()
         chip = str(obj.get("chip", "SRIX4K/ST25TB04K"))
-        meta = dict(obj.get("meta", {}))
+        meta_raw = obj.get("meta", {})
+        meta = dict(meta_raw) if isinstance(meta_raw, dict) else {}
         return Dump(uid=uid, chip=chip, blocks=blocks, meta=meta)
 
     def block_bytes(self, idx: int) -> bytes:
@@ -208,6 +243,8 @@ class Dump:
         return parse_hex(self.blocks[idx])
 
     def set_block(self, idx: int, data: bytes) -> None:
+        if not isinstance(idx, int) or not (0 <= idx < SRIX4K_BLOCKS):
+            raise ValueError(f"indice blocco fuori range 0..{SRIX4K_BLOCKS - 1}: {idx!r}")
         if len(data) != BLOCK_SIZE:
             raise ValueError("blocco deve essere 4 byte")
         self.blocks[idx] = data.hex().upper()
@@ -227,6 +264,9 @@ def save_dump(d: Dump, out_base: pathlib.Path) -> tuple[pathlib.Path, pathlib.Pa
     out_base.parent.mkdir(parents=True, exist_ok=True)
     json_path = out_base.with_suffix(".json")
     bin_path = out_base.with_suffix(".bin")
+    for idx in d.blocks:
+        if not (0 <= int(idx) < SRIX4K_BLOCKS):
+            raise ValueError(f"indice blocco fuori range 0..{SRIX4K_BLOCKS - 1}: {idx}")
     if d.blocks:
         lo = min(d.blocks)
         hi = max(d.blocks)
@@ -234,16 +274,24 @@ def save_dump(d: Dump, out_base: pathlib.Path) -> tuple[pathlib.Path, pathlib.Pa
         holes = []
         for i in range(lo, hi + 1):
             if i in d.blocks:
-                blob += parse_hex(d.blocks[i])
+                data = parse_hex(d.blocks[i])
+                if len(data) != BLOCK_SIZE:
+                    raise ValueError(f"blocco {i} non 4 byte: {d.blocks[i]!r}")
+                blob += data
             else:
                 blob += b"\x00\x00\x00\x00"
                 holes.append(i)
         d.meta["bin_range"] = [lo, hi]
         d.meta["bin_holes"] = holes
-        bin_path.write_bytes(bytes(blob))
-        d.meta["bin_sha256"] = sha256_bytes(bytes(blob))
-        d.meta["bin_file"] = str(bin_path.name)
+    else:
+        blob = bytearray()
+        d.meta.pop("bin_range", None)
+        d.meta.pop("bin_holes", None)
+    bin_path.write_bytes(bytes(blob))
+    d.meta["bin_sha256"] = sha256_bytes(bytes(blob))
+    d.meta["bin_file"] = str(bin_path.name)
     d.meta.setdefault("timestamp", now_iso())
+    d.meta["saved_at"] = now_iso()
     json_path.write_text(json.dumps(d.to_json(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return json_path, bin_path
 
@@ -252,6 +300,8 @@ def dump_from_raw_blob(blob: bytes, uid: str = "UNKNOWN", chip: str = "SRIX4K/ST
                        meta: dict | None = None) -> Dump:
     if len(blob) % BLOCK_SIZE != 0:
         raise ValueError(f"BIN size non multipla di 4: {len(blob)}")
+    if len(blob) > SRIX4K_BLOCKS * BLOCK_SIZE:
+        raise ValueError(f"BIN troppo grande: {len(blob)} byte (max {SRIX4K_BLOCKS * BLOCK_SIZE})")
     blocks = {i: blob[i * 4:(i + 1) * 4].hex().upper() for i in range(len(blob) // BLOCK_SIZE)}
     return Dump(uid=uid.upper(), chip=chip, blocks=blocks, meta=dict(meta or {}))
 
@@ -259,27 +309,37 @@ def dump_from_raw_blob(blob: bytes, uid: str = "UNKNOWN", chip: str = "SRIX4K/ST
 def load_dump(path: pathlib.Path) -> Dump:
     path = pathlib.Path(path)
     if path.suffix.lower() == ".json":
-        return Dump.from_json(json.loads(path.read_text(encoding="utf-8")))
+        try:
+            obj = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as ex:
+            raise ValueError(f"JSON non valido in {path}: {ex}") from ex
+        return Dump.from_json(obj)
     if path.suffix.lower() == ".bin":
         data = path.read_bytes()
         if len(data) % BLOCK_SIZE != 0:
             raise ValueError(f"BIN size non multipla di 4: {len(data)}")
+        if len(data) > SRIX4K_BLOCKS * BLOCK_SIZE:
+            raise ValueError(f"BIN troppo grande: {len(data)} byte (max {SRIX4K_BLOCKS * BLOCK_SIZE})")
         blocks = {i: data[i * 4:(i + 1) * 4].hex().upper() for i in range(len(data) // BLOCK_SIZE)}
         sidecar = path.with_suffix(".json")
         meta: dict[str, object] = {"source": str(path), "timestamp": now_iso()}
         uid = "UNKNOWN"
         chip = "SRIX4K/ST25TB04K"
         if sidecar.exists():
-            d2 = Dump.from_json(json.loads(sidecar.read_text(encoding="utf-8")))
-            uid = d2.uid
-            chip = d2.chip
-            meta.update(d2.meta)
-            if d2.blocks == blocks:
-                return d2
-        if 0 in blocks and 1 in blocks:
-            uid = (blocks[0] + blocks[1]).upper()
-        return Dump(uid=uid, chip=chip, blocks=blocks, meta=meta)
-    raise ValueError(f"formato non supportato: {path}")
+            try:
+                d2 = Dump.from_json(json.loads(sidecar.read_text(encoding="utf-8")))
+            except Exception as ex:
+                meta["sidecar_error"] = str(ex)
+            else:
+                uid = d2.uid
+                chip = d2.chip
+                meta.update(d2.meta)
+                if d2.blocks == blocks:
+                    return d2
+        d = Dump(uid=uid, chip=chip, blocks=blocks, meta=meta)
+        d.uid = infer_uid(d)
+        return d
+    raise ValueError(f"formato non supportato: {path} (attesi .json o .bin)")
 
 
 # ------------------------- parsing / map -------------------------
@@ -405,12 +465,28 @@ def parse_dump(d: Dump) -> list[BlockRecord]:
     return recs
 
 
+def uid_from_blocks(d: Dump) -> str | None:
+    """UID solo se i blocchi 0-1 contengono davvero un UID ST (prefisso D0 02).
+
+    Su SRIX4K/ST25TB04K i blocchi 0-1 sono area OTP (lock bits), non l'UID:
+    l'UID e' in ROM e si legge col comando Get_UID. Il controllo sul prefisso
+    evita di scambiare bit OTP programmati per un UID.
+    """
+    if 0 not in d.blocks or 1 not in d.blocks:
+        return None
+    raw = d.block_bytes(0) + d.block_bytes(1)
+    if raw[0] == 0xD0 and raw[1] == 0x02:
+        return raw.hex().upper()
+    if raw[7] == 0xD0 and raw[6] == 0x02:
+        return raw[::-1].hex().upper()
+    return None
+
+
 def infer_uid(d: Dump) -> str:
-    if 0 in d.blocks and 1 in d.blocks:
-        raw = d.block_bytes(0) + d.block_bytes(1)
-        if not (is_ff(raw) or raw == b"\x00" * 8):
-            return raw.hex().upper()
-    return d.uid.upper()
+    uid = (d.uid or "").strip().upper()
+    if uid not in ("", "UNKNOWN", "FFFFFFFFFFFFFFFF"):
+        return uid
+    return uid_from_blocks(d) or "UNKNOWN"
 
 
 # ------------------------- checksum / integrity -------------------------
@@ -648,28 +724,26 @@ def _mikai_word(d: Dump, idx: int) -> int:
 
 def mikai_uid_candidates(d: Dump) -> list[tuple[str, int]]:
     cands: list[tuple[str, int]] = []
-    if 0 in d.blocks and 1 in d.blocks:
-        raw = d.block_bytes(0) + d.block_bytes(1)
-        if not is_ff(raw):
-            cands.append(("blocks 0-1", int.from_bytes(raw, "big")))
-    s = d.uid.strip().replace(" ", "").replace(":", "").replace("-", "").upper()
+    seen = set()
+
+    def add(src: str, v: int) -> None:
+        if v in (0, 0xFFFFFFFFFFFFFFFF) or v in seen:
+            return
+        seen.add(v)
+        cands.append((src, v))
+
+    s = (d.uid or "").strip().replace(" ", "").replace(":", "").replace("-", "").upper()
     if len(s) == 16:
         try:
-            v = int(s, 16)
-            if v not in (0, 0xFFFFFFFFFFFFFFFF):
-                cands.append(("uid string", v))
-            rev = int.from_bytes(bytes.fromhex(s)[::-1], "big")
-            if rev not in (0, 0xFFFFFFFFFFFFFFFF):
-                cands.append(("uid string reversed", rev))
+            add("uid string", int(s, 16))
+            add("uid string reversed", int.from_bytes(bytes.fromhex(s)[::-1], "big"))
         except ValueError:
             pass
-    seen = set()
-    out: list[tuple[str, int]] = []
-    for src, v in cands:
-        if v not in seen:
-            seen.add(v)
-            out.append((src, v))
-    return out
+    blk_uid = uid_from_blocks(d)
+    if blk_uid and blk_uid != s:
+        add("blocks 0-1", int(blk_uid, 16))
+        add("blocks 0-1 reversed", int.from_bytes(bytes.fromhex(blk_uid)[::-1], "big"))
+    return cands
 
 
 def _mikai_decode_credit_word(raw: int, block_num: int, sk: int = 0) -> dict:

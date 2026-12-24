@@ -75,12 +75,14 @@ Dopo Select il tag è nello stato Selected; in caso di errore il backend azzera 
 
 ## 5. libnfc / nfc-srix-tools
 
-- `srix-dump <out.bin> -t x4k [-y] [-u] [-r]`: dump 512 byte (ordine aria per blocco); con `-u` stampa `UID: <16 hex>` in ordine display; con `-r` inverte a parola big-endian; stdout stampa anche righe `[XX] B0 B1 B2 B3 --- tipo`;
+- `srix-dump [out.bin] -t x4k [-y] [-u] [-r]`: dump 512 byte (ordine aria per blocco); con `-u` stampa `UID: <16 hex>` in ordine display (`uid = bytes[7]<<56|...|bytes[0]`, quindi `raw[::-1]`); con `-r` inverte solo la stampa a schermo; stdout stampa anche righe `[XX] B0 B1 B2 B3 --- tipo`; `-y` (presente nei sorgenti `dump_tag.c`/`restore_dump.c` upstream, assente nel README) salta le conferme; `srix-restore -y` riscrive tutti i blocchi diversi, inclusa l'area OTP 0-4;
 - `srix-restore <dump.bin> -t x4k [-y]`: riscrive tutti i blocchi;
 - `srix-read <dump.bin> [-c 1|2]`: ispezione di un dump;
 - `srix-reset`: reset OTP.
 
-`LibNFCBackend` esegue `srix-dump` su file temporaneo (fallback: parsing delle righe `[XX]` da stdout), tiene il dump in cache e per `write_block` rigenera il file, modifica il blocco, invoca `srix-restore` e rilegge.
+`LibNFCBackend` esegue `srix-dump` su file temporaneo (fallback: parsing delle righe `[XX]` da stdout), tiene il dump in cache e per `write_block` rigenera il file, modifica il blocco, invoca `srix-restore` e rilegge. Se una versione di srix-dump/srix-restore non accetta `-y` (getopt fallisce o stampa Usage) ritenta senza il flag; stdin e' `DEVNULL` per evitare prompt bloccanti.
+
+L'UID non e' nei blocchi 0-1 (che sono OTP): viene letto solo da `-u` / `hf 14b info` / `GET_UID`. `infer_uid()` accetta i blocchi 0-1 solo se contengono il prefisso ST `D0 02`.
 
 ## 6. Ordine byte
 

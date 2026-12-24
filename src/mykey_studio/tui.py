@@ -1236,7 +1236,7 @@ class TuiApp:
         if idx < len(ranges):
             arg = ranges[idx]
         else:
-            res = self._form("Blocchi personalizzati", [("Blocchi", "0-63")], desc="Esempi: 0-31 · 0-127 · 0,5,6 · 0x20-0x2F")
+            res = self._form("Blocchi personalizzati", [("Blocchi", "0-127")], desc="Esempi: 0-31 · 0-127 · 0,5,6 · 0x20-0x2F")
             if not res:
                 return
             arg = res[0]
@@ -1501,10 +1501,21 @@ class TuiApp:
                 raise BackendError(f"UID mismatch: atteso {d.uid} letto {tag_uid}; scrittura annullata")
             backup_dir.mkdir(parents=True, exist_ok=True)
             ts = _ts()
-            pre_path, _ = save_dump(d, backup_dir / f"prepatch_{d.uid}_{ts}")
+            self.progress_note("backup completo pre-patch (0-127)")
+            pre = read_full_dump(backend, list(range(SRIX4K_BLOCKS)), echo=False)
+            if pre.uid == "UNKNOWN":
+                pre.uid = d.uid
+            pre_path, _ = save_dump(pre, backup_dir / f"prepatch_{pre.uid}_{ts}")
+            idxs = sorted(int(k) for k in plan["blocks"])
+            stale = []
+            for idx in idxs:
+                cur = backend.read_block(idx)
+                if cur.hex().upper() != d.blocks.get(idx, "").upper():
+                    stale.append(f"block 0x{idx:02X} attuale {cur.hex().upper()} != dump {d.blocks.get(idx, '--------')}")
+            if stale:
+                raise BackendError("piano non piu' valido, tag cambiato: " + "; ".join(stale))
             written: list[int] = []
             errors: list[str] = []
-            idxs = sorted(int(k) for k in plan["blocks"])
             for n, idx in enumerate(idxs, 1):
                 self.progress_note(f"scrittura blocco 0x{idx:02X} ({n}/{len(idxs)})")
                 data = bytes.fromhex(plan["blocks"][idx])
@@ -1514,24 +1525,26 @@ class TuiApp:
                     if rb == data:
                         written.append(idx)
                     else:
-                        errors.append(f"block 0x{idx:02X}: readback {rb.hex().upper()} != {data.hex().upper()}")
+                        errors.append(f"block 0x{idx:02X}: readback {rb.hex().upper()} != {data.hex().upper()} (scrittura interrotta)")
+                        break
                 except Exception as ex:
-                    errors.append(f"block 0x{idx:02X}: {ex}")
+                    errors.append(f"block 0x{idx:02X}: {ex} (scrittura interrotta)")
+                    break
             self.progress_note("dump post-patch")
-            post_blocks = sorted(set(list(plan["blocks"].keys()) + list(range(0x10, 0x40))))
-            post = read_full_dump(backend, post_blocks, echo=False)
-            post.uid = d.uid
+            post = read_full_dump(backend, list(range(SRIX4K_BLOCKS)), echo=False)
+            post.uid = pre.uid
             post.meta["patch"] = {
                 "old_credit": plan["old_credit_cents"],
                 "new_credit": plan["new_credit_cents"],
                 "errors": errors,
             }
-            post_path, _ = save_dump(post, backup_dir / f"postpatch_{d.uid}_{ts}")
+            post_path, _ = save_dump(post, backup_dir / f"postpatch_{pre.uid}_{ts}")
             return {
                 "written": written,
                 "errors": errors,
                 "backup": str(pre_path),
                 "post": str(post_path),
+                "post_dump": post,
             }
 
         res = self._progress("Applicazione patch", job)
@@ -1547,7 +1560,11 @@ class TuiApp:
         lines.append(f"Backup  : {res['backup']}")
         lines.append(f"Post    : {res['post']}")
         if not res["errors"]:
-            self.dump = apply_plan_to_dump(d, plan)
+            post_dump = res.get("post_dump")
+            if isinstance(post_dump, Dump):
+                self.dump = post_dump
+            else:
+                self.dump = apply_plan_to_dump(d, plan)
             self.dump_source = str(res["post"])
             self.analysis = mikai_analyze(self.dump)
             self.plan = None
@@ -1555,6 +1572,10 @@ class TuiApp:
             lines.append(f"{C_GREEN}{BOLD}Patch completata e verificata.{RESET}")
             self._alert("Patch applicata", lines, "ok")
         else:
+            if res["written"]:
+                for idx in res["written"]:
+                    d.set_block(idx, bytes.fromhex(plan["blocks"][idx]))
+                self.analysis = mikai_analyze(d)
             self._alert("Patch con errori", lines, "warn")
 
     def action_patch_offline(self) -> None:
@@ -1603,7 +1624,6 @@ class TuiApp:
             return None
 
         default_hex = ""
-        block = 5
         if self.dump is not None and 5 in self.dump.blocks:
             default_hex = self.dump.blocks[5]
         res = self._form(
@@ -1633,16 +1653,20 @@ class TuiApp:
                 uid = "UNKNOWN"
             backup_dir.mkdir(parents=True, exist_ok=True)
             ts = _ts()
-            bk_dump = Dump(uid=uid, chip="SRIX4K/ST25TB04K", blocks={block: cur.hex().upper()}, meta={"source": "prewrite"})
+            self.progress_note("backup completo pre-write (0-127)")
+            bk_dump = read_full_dump(backend, list(range(SRIX4K_BLOCKS)), echo=False)
+            if bk_dump.uid == "UNKNOWN":
+                bk_dump.uid = uid
+            uid = bk_dump.uid
+            bk_dump.meta["source"] = "prewrite"
             bk_path, _ = save_dump(bk_dump, backup_dir / f"prewrite_{uid}_{ts}")
             self.progress_note(f"scrittura blocco {block}")
             backend.write_block(block, data)
             self.progress_note("verifica readback")
             rb = backend.read_block(block)
             self.progress_note("dump post-write")
-            post_blocks = sorted(set(list(range(9)) + [block]))
             try:
-                post = read_full_dump(backend, post_blocks, echo=False)
+                post = read_full_dump(backend, list(range(SRIX4K_BLOCKS)), echo=False)
                 post.uid = uid
                 post_path, _ = save_dump(post, backup_dir / f"postwrite_{uid}_{ts}")
             except Exception as ex:
@@ -1717,7 +1741,7 @@ class TuiApp:
                 raise ValueError("nessun blocco nell'intervallo")
             return None
 
-        res = self._form("Verifica tag", [("Blocchi", "0-63")], desc=f"Confronto col dump UID {ref.uid}", validate=validate)
+        res = self._form("Verifica tag", [("Blocchi", "0-127")], desc=f"Confronto col dump UID {ref.uid}", validate=validate)
         if not res:
             return
         blocks = [b for b in blocks_from_arg(res[0]) if b in ref.blocks]
@@ -1775,8 +1799,8 @@ class TuiApp:
             return
         res = self._form(
             "Ripristina sul tag",
-            [("Blocchi", "0-31")],
-            desc=f"Riscrive i blocchi diversi dal dump {p.name} (UID {ref.uid}). Backup e readback automatici.",
+            [("Blocchi", "0-127")],
+            desc=f"Riscrive i blocchi diversi dal dump {p.name} (UID {ref.uid}). Backup completo e readback automatici.",
             validate=lambda vals: None if blocks_from_arg(vals[0]) else "nessun blocco",
         )
         if not res:
@@ -1803,8 +1827,10 @@ class TuiApp:
             if ref.uid.upper() not in ("UNKNOWN", "") and tag_uid != "UNKNOWN" and tag_uid != ref.uid.upper():
                 raise BackendError(f"UID mismatch: atteso {ref.uid} letto {tag_uid}; ripristino annullato")
             backup_dir.mkdir(parents=True, exist_ok=True)
-            self.progress_note("backup pre-restore")
-            pre = read_full_dump(backend, blocks, echo=False)
+            self.progress_note("backup completo pre-restore (0-127)")
+            pre = read_full_dump(backend, list(range(SRIX4K_BLOCKS)), echo=False)
+            if pre.uid == "UNKNOWN":
+                pre.uid = ref.uid
             pre_path, _ = save_dump(pre, backup_dir / f"prerestore_{pre.uid}_{_ts()}")
             written: list[int] = []
             errors: list[str] = []
@@ -1823,10 +1849,17 @@ class TuiApp:
                     if rb == want:
                         written.append(blk)
                     else:
-                        errors.append(f"block {blk}: readback {rb.hex().upper()} != {want.hex().upper()}")
+                        errors.append(f"block {blk}: readback {rb.hex().upper()} != {want.hex().upper()} (ripristino interrotto)")
+                        break
                 except Exception as ex:
-                    errors.append(f"block {blk}: {ex}")
-            return {"written": written, "errors": errors, "same": same, "backup": str(pre_path), "uid": pre.uid}
+                    errors.append(f"block {blk}: {ex} (ripristino interrotto)")
+                    break
+            post_dump: Dump | None = None
+            if not errors:
+                self.progress_note("dump post-restore (0-127)")
+                post_dump = read_full_dump(backend, list(range(SRIX4K_BLOCKS)), echo=False)
+                post_dump.uid = pre.uid
+            return {"written": written, "errors": errors, "same": same, "backup": str(pre_path), "uid": pre.uid, "post_dump": post_dump}
 
         ans = self._progress("Ripristino dump", job)
         assert isinstance(ans, dict)
@@ -1839,6 +1872,11 @@ class TuiApp:
             f"Backup  : {ans['backup']}",
         ]
         lines.extend(f"  {C_RED}{e}{RESET}" for e in ans["errors"])
+        if not ans["errors"] and isinstance(ans.get("post_dump"), Dump):
+            self.dump = ans["post_dump"]
+            self.dump_source = f"restore:{p}"
+            self.analysis = mikai_analyze(self.dump)
+            self.plan = None
         self._alert("Ripristino completato", lines, "ok" if not ans["errors"] else "warn")
 
     def action_tearplan(self) -> None:
@@ -1849,6 +1887,10 @@ class TuiApp:
         try:
             block = parse_int_text(res[0], "blocco")
             value = parse_int_text(res[1], "valore")
+            if not (0 <= block < SRIX4K_BLOCKS):
+                raise ValueError(f"blocco fuori range 0..{SRIX4K_BLOCKS - 1}")
+            if not (0 <= value <= 0xFFFF):
+                raise ValueError("valore fuori range 0..65535 centesimi")
         except ValueError as ex:
             self._alert("Parametri non validi", str(ex), "error")
             return
@@ -1861,8 +1903,12 @@ class TuiApp:
 
         ns = argparse.Namespace(block=block, value=value, encoding=enc)
         buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            rc = cli_mod.cmd_tearplan(ns)
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = cli_mod.cmd_tearplan(ns)
+        except Exception as ex:
+            self._alert("Tear plan", f"{type(ex).__name__}: {ex}", "error")
+            return
         lines = buf.getvalue().splitlines()
         if rc:
             lines.append(f"cmd_tearplan exit={rc}")

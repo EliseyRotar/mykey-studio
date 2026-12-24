@@ -262,7 +262,7 @@ def test_pcsc_register_rmw_skips_equal_write():
 
 
 def _fake_run_factory(chip_mem: dict, chip_uid: str, calls: list):
-    def fake_run(args, capture_output=True, text=True, timeout=60, check=False):
+    def fake_run(args, capture_output=True, text=True, timeout=60, check=False, **kwargs):
         calls.append(list(args))
         exe = pathlib.Path(args[0]).name
         if exe.endswith("srix-dump"):
@@ -308,7 +308,7 @@ def test_libnfc_parse_stdout_fallback(monkeypatch):
     chip_mem[5] = bytes.fromhex("FEFFFFFF")
     chip_mem[6] = bytes.fromhex("01020304")
 
-    def fake_run(args, capture_output=True, text=True, timeout=60, check=False):
+    def fake_run(args, capture_output=True, text=True, timeout=60, check=False, **kwargs):
         calls.append(args)
         stdout = f"UID: {UID_DISPLAY}\n"
         for i in (5, 6):
@@ -332,7 +332,7 @@ def test_libnfc_missing_tool(monkeypatch):
 def _make_pm3(monkeypatch, mem: dict, uid: str = UID_DISPLAY):
     calls: list = []
 
-    def fake_run(args, capture_output=True, text=True, timeout=60, check=False):
+    def fake_run(args, capture_output=True, text=True, timeout=60, check=False, **kwargs):
         calls.append(list(args))
         cmd = args[args.index("-c") + 1]
         if cmd == "hf 14b info":
@@ -372,7 +372,7 @@ def test_pm3_backend(monkeypatch):
 
 
 def test_pm3_write_failure(monkeypatch):
-    def fake_run(args, capture_output=True, text=True, timeout=60, check=False):
+    def fake_run(args, capture_output=True, text=True, timeout=60, check=False, **kwargs):
         cmd = args[args.index("-c") + 1]
         if cmd.startswith("hf 14b wrbl"):
             return subprocess.CompletedProcess(args, 0, "[!] SRx write block ( fail )\n", "")
@@ -384,3 +384,180 @@ def test_pm3_write_failure(monkeypatch):
     b = PM3Backend()
     with pytest.raises(BackendError):
         b.write_block(0, b"\x00\x00\x00\x00")
+
+
+class FakeMultiGRConnection(FakeT1Connection):
+    def __init__(self, chip):
+        super().__init__(chip)
+        self.protocol = 1
+        self.step = 0
+        self.gr_calls: list[int] = []
+
+    def transmit(self, frame):
+        frame = list(frame)
+        if frame[:2] == [0xFF, 0xC0]:
+            self.gr_calls.append(frame[4])
+            self.step += 1
+            if self.step == 1:
+                return [0xD5, 0x03], 0x61, 3
+            return [0x32, 0x06, 0x07], 0x90, 0x00
+        return [], 0x61, 5
+
+
+class Fake6CConnection(FakeT1Connection):
+    def __init__(self, chip):
+        super().__init__(chip)
+        self.protocol = 1
+        self.gr_calls: list[int] = []
+
+    def transmit(self, frame):
+        frame = list(frame)
+        if frame[:2] == [0xFF, 0xC0]:
+            self.gr_calls.append(frame[4])
+            return [0xD5, 0x03, 0x32, 0x06, 0x07], 0x90, 0x00
+        return [], 0x6C, 5
+
+
+def test_pcsc_get_response_loop():
+    chip = FakePN532()
+    conn = FakeMultiGRConnection(chip)
+    b = make_backend(conn, chip)
+    assert b._send_frame([0x02]) == [0x32, 0x06, 0x07]
+    assert conn.gr_calls == [5, 3]
+
+
+def test_pcsc_get_response_6c_retry():
+    chip = FakePN532()
+    conn = Fake6CConnection(chip)
+    b = make_backend(conn, chip)
+    assert b._send_frame([0x02]) == [0x32, 0x06, 0x07]
+    assert conn.gr_calls == [5]
+
+
+class FakeNadContinuationConnection(FakeT1Connection):
+    def __init__(self, chip):
+        super().__init__(chip)
+        self.protocol = 1
+
+    def transmit(self, frame):
+        frame = list(frame)
+        if frame == [0xFF, 0x00, 0x00, 0x00, 3, 0xD4, 0x42, 0x0B]:
+            return [0xD5, 0x43, 0x40, 0xE1, 0x12, 0x90, 0x44], 0x90, 0x00
+        if frame == [0xFF, 0x00, 0x00, 0x00, 2, 0xD4, 0x42]:
+            return [0xD5, 0x43, 0x80], 0x90, 0x00
+        raise AssertionError(frame)
+
+
+def test_pcsc_mi_continuation_rejects_nad():
+    chip = FakePN532()
+    conn = FakeNadContinuationConnection(chip)
+    b = make_backend(conn, chip)
+    with pytest.raises(BackendError, match="NAD"):
+        b._thru([0x0B])
+
+
+def test_pcsc_block_range_127():
+    chip = FakePN532()
+    conn = FakeT1Connection(chip)
+    b = make_backend(conn, chip)
+    with pytest.raises(ValueError):
+        b.read_block(128)
+    with pytest.raises(ValueError):
+        b.write_block(128, b"\x00\x00\x00\x00")
+    with pytest.raises(ValueError):
+        b.read_block(-1)
+
+
+def test_libnfc_retry_without_y(monkeypatch):
+    calls: list = []
+    chip_mem = {i: b"\xFF\xFF\xFF\xFF" for i in range(128)}
+    chip_mem[7] = bytes.fromhex("CAFEBABE")
+
+    def fake_run(args, capture_output=True, text=True, timeout=60, check=False, **kwargs):
+        calls.append(list(args))
+        exe = pathlib.Path(args[0]).name
+        if "-y" in args:
+            if exe.endswith("srix-dump"):
+                return subprocess.CompletedProcess(args, 2, "", "invalid option -- 'y'")
+            return subprocess.CompletedProcess(args, 0, f"Usage: {args[0]} <dump.bin> [-h] [-v] [-t x4k|512]\n", "")
+        if exe.endswith("srix-dump"):
+            pathlib.Path(args[-1]).write_bytes(b"".join(chip_mem[i] for i in range(128)))
+            return subprocess.CompletedProcess(args, 0, f"UID: {UID_DISPLAY}\n", "")
+        if exe.endswith("srix-restore"):
+            data = pathlib.Path(args[-1]).read_bytes()
+            for i in range(128):
+                chip_mem[i] = data[i * 4:(i + 1) * 4]
+            return subprocess.CompletedProcess(args, 0, "ok", "")
+        raise AssertionError(args)
+
+    monkeypatch.setattr(bk, "_which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(bk.subprocess, "run", fake_run)
+    b = LibNFCBackend()
+    assert b.get_uid() == UID_DISPLAY
+    b.write_block(7, bytes.fromhex("DEADBEEF"))
+    assert chip_mem[7] == bytes.fromhex("DEADBEEF")
+    dump_calls = [c for c in calls if "dump" in c[0]]
+    assert any("-y" in c for c in dump_calls) and any("-y" not in c for c in dump_calls)
+    restore_calls = [c for c in calls if "restore" in c[0]]
+    assert any("-y" in c for c in restore_calls) and any("-y" not in c for c in restore_calls)
+
+
+def test_libnfc_uid_not_inferred_from_otp_blocks(monkeypatch):
+    chip_mem = {i: b"\xFF\xFF\xFF\xFF" for i in range(128)}
+
+    def fake_run(args, capture_output=True, text=True, timeout=60, check=False, **kwargs):
+        pathlib.Path(args[-1]).write_bytes(b"".join(chip_mem[i] for i in range(128)))
+        return subprocess.CompletedProcess(args, 0, "no uid line here\n", "")
+
+    monkeypatch.setattr(bk, "_which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(bk.subprocess, "run", fake_run)
+    b = LibNFCBackend()
+    with pytest.raises(BackendError, match="UID non disponibile"):
+        b.get_uid()
+
+
+def test_libnfc_block_range_127(monkeypatch):
+    chip_mem = {i: b"\xFF\xFF\xFF\xFF" for i in range(128)}
+
+    def fake_run(args, capture_output=True, text=True, timeout=60, check=False, **kwargs):
+        pathlib.Path(args[-1]).write_bytes(b"".join(chip_mem[i] for i in range(128)))
+        return subprocess.CompletedProcess(args, 0, f"UID: {UID_DISPLAY}\n", "")
+
+    monkeypatch.setattr(bk, "_which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(bk.subprocess, "run", fake_run)
+    b = LibNFCBackend()
+    with pytest.raises(ValueError):
+        b.read_block(128)
+    with pytest.raises(ValueError):
+        b.write_block(128, b"\x00\x00\x00\x00")
+
+
+def test_pm3_contiguous_hex_output(monkeypatch):
+    def fake_run(args, capture_output=True, text=True, timeout=60, check=False, **kwargs):
+        cmd = args[args.index("-c") + 1]
+        if cmd == "hf 14b info":
+            return subprocess.CompletedProcess(args, 0, f" UID: {UID_DISPLAY}\n", "")
+        if cmd.startswith("hf 14b rdbl -b "):
+            return subprocess.CompletedProcess(args, 0, "[+] block 07... 11223344 | ..\"3\n", "")
+        raise AssertionError(cmd)
+
+    monkeypatch.setattr(bk, "_which", lambda name: "pm3")
+    monkeypatch.setattr(bk.subprocess, "run", fake_run)
+    b = PM3Backend()
+    assert b.get_uid() == UID_DISPLAY
+    assert b.read_block(7) == bytes.fromhex("11223344")
+    with pytest.raises(ValueError):
+        b.read_block(128)
+    with pytest.raises(ValueError):
+        b.write_block(128, b"\x00\x00\x00\x00")
+
+
+def test_file_backend_block_range_127(tmp_path):
+    from mykey_studio.core import build_selftest_dump, save_dump
+
+    jp, _bp = save_dump(build_selftest_dump(), tmp_path / "d")
+    fb = bk.FileBackend(str(jp))
+    with pytest.raises(ValueError):
+        fb.read_block(128)
+    with pytest.raises(ValueError):
+        fb.write_block(-1, b"\x00\x00\x00\x00")

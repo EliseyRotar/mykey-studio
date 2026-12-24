@@ -26,9 +26,9 @@ from .core import (
     eprint,
     hx,
     infer_uid,
-    is_ff,
     load_dump,
     now_iso,
+    uid_from_blocks,
 )
 
 # PN532 command codes (pn53x-internal.h)
@@ -236,18 +236,33 @@ class PCSCCBackend(TagBackend):
         data = list(data)
         sw1, sw2 = int(sw1), int(sw2)
 
-        if sw1 == 0x61:
-            # T=0: ACK con lunghezza, serve GET RESPONSE
+        for _ in range(8):
+            if sw1 == 0x6C:
+                # Le errata: riprende con la lunghezza indicata dal lettore
+                try:
+                    data, sw1, sw2 = self.connection.transmit([0xFF, 0xC0, 0x00, 0x00, sw2 & 0xFF])
+                except Exception as ex:
+                    raise BackendError(f"GET RESPONSE (6C) fallita: {ex}") from ex
+                data = list(data)
+                sw1, sw2 = int(sw1), int(sw2)
+                continue
+            if sw1 != 0x61:
+                break
+            # T=0: ACK con lunghezza, serve GET RESPONSE (anche piu' volte se il frame e' lungo)
             length = sw2 & 0xFF
+            if length == 0:
+                length = 256
             try:
-                data, sw1, sw2 = self.connection.transmit([0xFF, 0xC0, 0x00, 0x00, length])
+                more, sw1, sw2 = self.connection.transmit([0xFF, 0xC0, 0x00, 0x00, length])
             except Exception as ex:
                 raise BackendError(f"GET RESPONSE fallita: {ex}") from ex
-            data = list(data)
+            data = list(data) + list(more)
             sw1, sw2 = int(sw1), int(sw2)
-        elif sw1 == 0x63:
-            raise BackendError(f"ACR122U ha rifiutato il frame PN532 (SW=63{sw2:02X}) per cmd 0x{cmd_code:02X}")
 
+        if sw1 == 0x63:
+            raise BackendError(f"ACR122U ha rifiutato il frame PN532 (SW=63{sw2:02X}) per cmd 0x{cmd_code:02X}")
+        if sw1 == 0x61:
+            raise BackendError(f"GET RESPONSE: troppe risposte parziali per cmd 0x{cmd_code:02X}")
         if (sw1, sw2) != (0x90, 0x00):
             raise BackendError(
                 f"Pseudo-APDU cmd 0x{cmd_code:02X} fallita SW={sw1:02X}{sw2:02X} data={bytes(data).hex(' ').upper()}"
@@ -314,6 +329,11 @@ class PCSCCBackend(TagBackend):
             more = self._send_frame([PN532_IN_COMMUNICATE_THRU])
             if not more:
                 break
+            if more[0] & 0x80:
+                raise BackendError(
+                    f"InCommunicateThru NAD inatteso nel frame di continuazione (0x{more[0]:02X}) "
+                    f"per {bytes(payload).hex(' ').upper()}"
+                )
             status_low = more[0] & 0x3F
             mi = bool(more[0] & PN532_STATUS_MI)
             data += bytes(more[1:])
@@ -357,8 +377,8 @@ class PCSCCBackend(TagBackend):
         return raw[::-1].hex().upper()
 
     def read_block(self, block: int) -> bytes:
-        if not (0 <= block <= 0xFF):
-            raise ValueError("block fuori range 0-255")
+        if not (0 <= block < SRIX4K_BLOCKS):
+            raise ValueError(f"block fuori range 0-{SRIX4K_BLOCKS - 1}")
         self._ensure_selected()
         try:
             resp = self._thru([SRIX_CMD_READ_BLOCK, block & 0xFF])
@@ -371,8 +391,8 @@ class PCSCCBackend(TagBackend):
         return bytes(resp[:4])
 
     def write_block(self, block: int, data: bytes) -> None:
-        if not (0 <= block <= 0xFF):
-            raise ValueError("block fuori range 0-255")
+        if not (0 <= block < SRIX4K_BLOCKS):
+            raise ValueError(f"block fuori range 0-{SRIX4K_BLOCKS - 1}")
         if len(data) != 4:
             raise ValueError("data deve essere 4 byte")
         self._ensure_selected()
@@ -439,13 +459,15 @@ class PCSCCBackend(TagBackend):
 class LibNFCBackend(TagBackend):
     """libnfc tramite nfc-srix-tools (https://github.com/giacomoferretti/nfc-srix-tools).
 
-    Tool usati:
+    Tool usati (sorgenti upstream dump_tag.c / restore_dump.c):
       srix-dump    [dump.bin] -y -u -t x4k|512   (dump completo + UID su stdout)
       srix-restore <dump.bin> -y -t x4k|512      (riscrive i blocchi diversi)
     srix-read e' disponibile per ispezione manuale dei dump.
     I dump binari prodotti sono nell'ordine byte del dump MyKey (stesso layout Proxmark).
     write_block riscrive l'intero dump tramite srix-restore (solo i blocchi diversi
     vengono programmati); backup e verifica sono a carico del chiamante/CLI.
+    Le versioni meno recenti di srix-dump/srix-restore non accettano -y: in quel
+    caso il backend ritenta automaticamente senza il flag.
     """
     name = "libnfc"
 
@@ -470,7 +492,7 @@ class LibNFCBackend(TagBackend):
 
     def _run(self, args: list[str], timeout: int = 60) -> subprocess.CompletedProcess:
         try:
-            return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+            return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False, stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired as ex:
             raise BackendError(f"timeout eseguendo {args[0]}") from ex
         except OSError as ex:
@@ -485,39 +507,57 @@ class LibNFCBackend(TagBackend):
         self._cache_blob = None
         self._cache_uid = None
 
+    @staticmethod
+    def _parse_uid(cp: subprocess.CompletedProcess) -> str | None:
+        out = _strip_ansi(cp.stdout or "")
+        m = re.search(r"UID:\s*([0-9A-Fa-f]{2}(?:[ \t]*[0-9A-Fa-f]{2}){7})(?![0-9A-Fa-f])", out)
+        if m:
+            return re.sub(r"\s+", "", m.group(1)).upper()
+        return None
+
+    def _parse_dump(self, cp: subprocess.CompletedProcess, path: str) -> bytes | None:
+        if cp.returncode != 0:
+            return None
+        if os.path.exists(path) and os.path.getsize(path) >= self.size:
+            return pathlib.Path(path).read_bytes()[:self.size]
+        # fallback: parse stdout "[00] AA BB CC DD --- tipo"
+        buf = bytearray(b"\xff" * self.size)
+        found = 0
+        for m in re.finditer(
+            r"^\s*\[([0-9A-Fa-f]{2})\]\s+((?:[0-9A-Fa-f]{2}\s+){3}[0-9A-Fa-f]{2})",
+            _strip_ansi(cp.stdout or ""),
+            re.MULTILINE,
+        ):
+            idx = int(m.group(1), 16)
+            if idx < self.blocks_count:
+                buf[idx * 4:(idx + 1) * 4] = bytes.fromhex(m.group(2).replace(" ", ""))
+                found += 1
+        if found == 0:
+            return None
+        return bytes(buf)
+
     def _refresh(self, force: bool = False) -> None:
         if self._cache_blob is not None and not force:
             return
         path = self._mkstemp()
         try:
             cp = self._run([self.dump_bin, "-y", "-u", "-t", self.tag_type, path], timeout=120)
-            if cp.returncode != 0:
+            blob = self._parse_dump(cp, path)
+            if blob is None:
+                # compatibilita' con versioni di srix-dump senza -y
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+                cp2 = self._run([self.dump_bin, "-u", "-t", self.tag_type, path], timeout=120)
+                blob = self._parse_dump(cp2, path) if cp2.returncode == 0 else None
+                if blob is not None:
+                    cp = cp2
+            if blob is None:
                 raise BackendError(
                     f"srix-dump fallito rc={cp.returncode}: {cp.stdout[-400:]!r} {cp.stderr[-400:]!r}"
                 )
-            blob: bytes | None = None
-            if os.path.exists(path) and os.path.getsize(path) >= self.size:
-                blob = pathlib.Path(path).read_bytes()[:self.size]
-            else:
-                # fallback: parse stdout "[00] AA BB CC DD --- tipo"
-                buf = bytearray(b"\xff" * self.size)
-                found = 0
-                for m in re.finditer(
-                    r"^\s*\[([0-9A-Fa-f]{2})\]\s+((?:[0-9A-Fa-f]{2}\s+){3}[0-9A-Fa-f]{2})",
-                    _strip_ansi(cp.stdout),
-                    re.MULTILINE,
-                ):
-                    idx = int(m.group(1), 16)
-                    if idx < self.blocks_count:
-                        buf[idx * 4:(idx + 1) * 4] = bytes.fromhex(m.group(2).replace(" ", ""))
-                        found += 1
-                if found == 0:
-                    raise BackendError(
-                        f"srix-dump non ha prodotto blocchi: {cp.stdout[-400:]!r} {cp.stderr[-400:]!r}"
-                    )
-                blob = bytes(buf)
-            m = re.search(r"UID:\s*([0-9A-Fa-f]{16})", cp.stdout)
-            self._cache_uid = m.group(1).upper() if m else None
+            self._cache_uid = self._parse_uid(cp)
             self._cache_blob = blob
         finally:
             try:
@@ -547,10 +587,11 @@ class LibNFCBackend(TagBackend):
         if self._cache_uid:
             return self._cache_uid
         if self._cache_blob and self.blocks_count >= 2:
-            raw = self._cache_blob[0:8]
-            if not (is_ff(raw) or raw == b"\x00" * 8):
-                return raw.hex().upper()
-        raise BackendError("UID non disponibile da srix-dump")
+            d = Dump(uid="UNKNOWN", chip="SRIX4K", blocks={0: self._cache_blob[0:4].hex().upper(), 1: self._cache_blob[4:8].hex().upper()})
+            blk_uid = uid_from_blocks(d)
+            if blk_uid:
+                return blk_uid
+        raise BackendError("UID non disponibile da srix-dump (usare -u; l'UID non e' nei blocchi OTP 0-1)")
 
     def write_block(self, block: int, data: bytes) -> None:
         if not (0 <= block < self.blocks_count):
@@ -569,6 +610,9 @@ class LibNFCBackend(TagBackend):
         try:
             pathlib.Path(path).write_bytes(bytes(blob))
             cp = self._run([self.restore_bin, "-y", "-t", self.tag_type, path], timeout=600)
+            if cp.returncode != 0 or "Usage:" in (cp.stdout or ""):
+                # compatibilita' con versioni di srix-restore senza -y
+                cp = self._run([self.restore_bin, "-t", self.tag_type, path], timeout=600)
             if cp.returncode != 0:
                 raise BackendError(
                     f"srix-restore fallito rc={cp.returncode}: {cp.stdout[-400:]!r} {cp.stderr[-400:]!r}"
@@ -628,28 +672,34 @@ class PM3Backend(TagBackend):
 
     def get_uid(self) -> str:
         _rc, out = self._run_cmd("hf 14b info")
-        m = re.search(r"UID\s*:\s*((?:[0-9A-Fa-f]{2}[ \t]+){7}[0-9A-Fa-f]{2})", out)
-        if m:
-            return re.sub(r"\s+", "", m.group(1)).upper()
+        # sprint_hex Iceman puo' stampare i byte separati da spazio oppure contigui
+        for rx in (
+            r"UID\s*:\s*([0-9A-Fa-f]{2}(?:[ \t]+[0-9A-Fa-f]{2}){7})(?![0-9A-Fa-f])",
+            r"UID\s*:\s*([0-9A-Fa-f]{16})(?![0-9A-Fa-f])",
+        ):
+            m = re.search(rx, out)
+            if m:
+                return re.sub(r"\s+", "", m.group(1)).upper()
         raise BackendError(f"pm3 'hf 14b info': UID non trovato nell'output:\n{out.strip()[-800:]}")
 
     def read_block(self, block: int) -> bytes:
-        if not (0 <= block <= 0xFF):
-            raise ValueError("block fuori range 0-255")
+        if not (0 <= block < SRIX4K_BLOCKS):
+            raise ValueError(f"block fuori range 0-{SRIX4K_BLOCKS - 1}")
         rc, out = self._run_cmd(f"hf 14b rdbl -b {block}")
         m = re.search(
-            r"block\s+(\d+)\.\.\.\s+([0-9A-Fa-f]{2})\s+([0-9A-Fa-f]{2})\s+([0-9A-Fa-f]{2})\s+([0-9A-Fa-f]{2})",
+            r"block\s+(\d+)\.\.\.\s+([0-9A-Fa-f]{2}[ \t]*[0-9A-Fa-f]{2}[ \t]*[0-9A-Fa-f]{2}[ \t]*[0-9A-Fa-f]{2})(?![0-9A-Fa-f])",
             out,
         )
         if m and int(m.group(1)) == block:
-            return bytes.fromhex("".join(m.groups()[1:]))
+            hexs = re.sub(r"\s+", "", m.group(2))
+            return bytes.fromhex(hexs)
         raise BackendError(
             f"pm3 rdbl block {block} (rc={rc}) non parseabile:\n{out.strip()[-800:]}"
         )
 
     def write_block(self, block: int, data: bytes) -> None:
-        if not (0 <= block <= 0xFF):
-            raise ValueError("block fuori range 0-255")
+        if not (0 <= block < SRIX4K_BLOCKS):
+            raise ValueError(f"block fuori range 0-{SRIX4K_BLOCKS - 1}")
         if len(data) != 4:
             raise ValueError("data deve essere 4 byte")
         hexs = data.hex().upper()
@@ -681,9 +731,13 @@ class FileBackend(TagBackend):
         return infer_uid(self.dump)
 
     def read_block(self, block: int) -> bytes:
+        if not (0 <= block < SRIX4K_BLOCKS):
+            raise ValueError(f"block fuori range 0-{SRIX4K_BLOCKS - 1}")
         return self.dump.block_bytes(block)
 
     def write_block(self, block: int, data: bytes) -> None:
+        if not (0 <= block < SRIX4K_BLOCKS):
+            raise ValueError(f"block fuori range 0-{SRIX4K_BLOCKS - 1}")
         if len(data) != 4:
             raise ValueError("data deve essere 4 byte")
         old = self.dump.block_bytes(block) if block in self.dump.blocks else None
@@ -753,7 +807,7 @@ def read_full_dump(backend: TagBackend, blocks: Iterable[int], chip: str = "SRIX
     errors: dict[int, str] = {}
     try:
         got = backend.read_blocks(blocks)
-    except BackendError as ex:
+    except Exception as ex:
         eprint(f"[warn] read_blocks bulk fallito ({ex}); fallback blocco per blocco")
         got = {}
         for b in blocks:

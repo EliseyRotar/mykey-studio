@@ -108,29 +108,31 @@ Scrittura:
 python mikav5.py write --backend pcsc --block 0x21 --hex 666212DA --ref dumps/chiave1.json
 
 # patch credito legacy sul tag
-python mikav5.py patch-credit --backend pcsc --cents 1234 --read-blocks 0-63 --yes
+python mikav5.py patch-credit --backend pcsc --cents 1234 --yes
 
-# restore / verify da dump
-python mikav5.py restore --backend pcsc --from dumps/chiave1.json --blocks 0-63 --yes
-python mikav5.py verify  --backend pcsc --against dumps/chiave1.json --blocks 0-63
+# restore / verify da dump (default: tutti i blocchi presenti nel dump; backup completo 0-127)
+python mikav5.py restore --backend pcsc --from dumps/chiave1.json --yes
+python mikav5.py verify  --backend pcsc --against dumps/chiave1.json
 ```
+
+I default di `dump`, `--backup-blocks`, `restore --blocks`, `verify --blocks` e `--read-blocks` sono `all` (0-127): un dump completo serve per lo studio del Lock ID. Si può restringere con `--blocks 0-63`, `--blocks 0x20-0x2F`, `--blocks 0,5,6`, ecc.
 
 Backend `file` (senza hardware):
 
 ```bash
-python mikav5.py dump --backend file --file dumps/chiave1.json --blocks 0-63 --out dumps/copia
-python mikav5.py verify --backend file --file dumps/chiave1.json --against dumps/chiave1.json --blocks 0-7
+python mikav5.py dump --backend file --file dumps/chiave1.json --out dumps/copia
+python mikav5.py verify --backend file --file dumps/chiave1.json --against dumps/chiave1.json --blocks 0-127
 ```
 
-Backend `libnfc`: usa `srix-dump -y -u -t x4k <tmp.bin>` per leggere e `srix-restore -y -t x4k <tmp.bin>` per scrivere (write_block rilegge il dump, modifica un blocco, ripristina e verifica con `srix-dump`).
+Backend `libnfc`: usa `srix-dump -y -u -t x4k <tmp.bin>` per leggere e `srix-restore -y -t x4k <tmp.bin>` per scrivere (write_block rilegge il dump, modifica un blocco, ripristina e verifica con `srix-dump`); con versioni meno recenti prive di `-y` ritenta automaticamente senza il flag. `srix-restore -y` scrive anche l'area OTP (blocchi 0-4): usare `restore` con `--blocks` espliciti se non si vuole toccarla.
 
 Backend `pm3`: `hf 14b info`, `hf 14b rdbl -b N`, `hf 14b wrbl -b N -d 4BYTEHEX`.
 
 ## Formato dump
 
-- JSON (`mikav5.dump.v1`): `uid`, `chip`, `meta`, `blocks` con chiavi esadecimali decimali (`"0"`..`"127"`) e 8 hex char per blocco; BIN affiancato = blocchi concatenati (4 byte per blocco) dall'indice minimo al massimo.
+- JSON (`mikav5.dump.v1`): `uid`, `chip`, `meta`, `blocks` con chiavi decimali (`"0"`..`"127"`, indici 0-127 validati) e 8 hex char per blocco; BIN affiancato = blocchi concatenati (4 byte per blocco) dall'indice minimo al massimo (scritto sempre, 0 byte se non ci sono blocchi).
 - Ordine byte di ogni blocco: ordine di trasmissione via aria SRIX/ST25TB (stesso layout di `parsemykey.c` e dei dump Proxmark3). Il blocco è interpretato come word big-endian (`MemBeToUint4byte`).
-- UID: 8 byte in ordine display (es. `D0021A7B449012E1`); `GET_UID` SRIX restituisce i byte in ordine inverso (`raw[::-1]`).
+- UID: 8 byte in ordine display (es. `D0021A7B449012E1`); `GET_UID` SRIX restituisce i byte in ordine inverso (`raw[::-1]`). L'UID è in ROM e **non** fa parte dei 128 blocchi EEPROM: i blocchi 0-1 sono area OTP (lock bits). Il tool ricava l'UID dai blocchi 0-1 solo se contengono il prefisso ST `D0 02` (altrimenti `UNKNOWN`).
 
 ## Formato legacy MyKey (verificato)
 
@@ -169,11 +171,11 @@ python mikav5.py selftest
 ruff check src tests mikav5.py mikav5_gui.py
 ```
 
-I test hardware-free coprono: vettore Proxmark3 completo, patch credito, mappa blocchi, checksum, dump JSON/BIN, `PCSCCBackend` (T=1, T=0 con `61 XX` + GET RESPONSE, DIRECT via `SCardControl`, configurazione registri ISO14443B2SR, continuazione MI, write con timeout e verifica readback), `LibNFCBackend` (srix-dump/restore, fallback parsing stdout), `PM3Backend` (info/rdbl/wrbl), tutti i comandi CLI, TUI (rendering, navigazione, dialoghi, flussi lettura/scrittura/verify/restore con tag finto) e launcher.
+I test hardware-free coprono: vettore Proxmark3 completo, patch credito, mappa blocchi, checksum, dump JSON/BIN e validazione indici/range/hex, `PCSCCBackend` (T=1, T=0 con `61 XX` + GET RESPONSE multiplo, `6C XX`, DIRECT via `SCardControl`, configurazione registri ISO14443B2SR, continuazione MI e rifiuto NAD, write con timeout e verifica readback, range 0-127), `LibNFCBackend` (srix-dump/restore, fallback parsing stdout, retry senza `-y`, UID non inventato dai blocchi OTP), `PM3Backend` (info/rdbl/wrbl, output hex separato o contiguo, range 0-127), tutti i comandi CLI (verify UID/nessun blocco, combinazioni checksum non valide, ordine UID-check/backup, patch `--out` = input rifiutato), TUI (rendering, navigazione, dialoghi, flussi lettura/scrittura/verify/restore/patch con tag finto e abort su tag cambiato) e launcher (ownership dei keys).
 
 ## Stato Lock ID
 
-Il formato con Lock ID attivo (`block 5` low byte `0x7F`, CRC credito legacy non valido) non è ancora decodificato: vedi `docs/LOCK_ID_STATO.md`. Senza dump di chiavi nuove/pre-post macchinetta lo studio non può proseguire.
+Il formato con Lock ID attivo (`block 5` low byte `0x7F`, CRC credito legacy non valido) non è ancora decodificato: vedi `docs/LOCK_ID_STATO.md`. Senza dump di chiavi nuove/pre-post macchinetta lo studio non può proseguire. Dalle fonti pubbliche (thread Inforge ott-nov 2026) risulta pero' che il ripristino integrale di un dump Lock ID valido (rollback del credito) viene usato con successo finche' il distributore non blocca l'UID.
 
 ## Licenza
 

@@ -6,6 +6,7 @@ from mykey_studio import core
 from mykey_studio.core import (
     BLOCK_SIZE,
     SRIX4K_BLOCKS,
+    Dump,
     blocks_from_arg,
     build_selftest_dump,
     calculate_block_checksum_mikai,
@@ -120,3 +121,62 @@ def test_credit_encodings():
     assert core.CREDIT_ENCODINGS["le32_direct"](1234).hex().upper() == "D2040000"
     assert core.CREDIT_ENCODINGS["low16_dec"](0).hex().upper() == "FFFFFFFF"
     assert core.CREDIT_ENCODINGS["low16_dec"](1234).hex().upper() == "2DFBFFFF"
+
+def test_blocks_from_arg_hex_and_errors():
+    assert blocks_from_arg("0x0,0x21-0x23") == [0, 0x21, 0x22, 0x23]
+    assert blocks_from_arg(" 7 , 08 ") == [7, 8]
+    assert blocks_from_arg("ALL") == list(range(SRIX4K_BLOCKS))
+    for bad in ("", "5-3", "128", "-1", "0-", "x", "0,", "0x80", "1-200", "0xZZ"):
+        with pytest.raises(ValueError):
+            blocks_from_arg(bad)
+
+
+def test_parse_hex_upper_prefix():
+    assert parse_hex("0XDEADBEEF") == bytes.fromhex("DEADBEEF")
+    assert parse_hex("0x12 0X34") == bytes.fromhex("1234")
+
+
+def test_dump_validation():
+    with pytest.raises(ValueError):
+        Dump.from_json({"blocks": {"128": "FFFFFFFF"}})
+    with pytest.raises(ValueError):
+        Dump.from_json({"blocks": {"x": "FFFFFFFF"}})
+    with pytest.raises(TypeError):
+        Dump.from_json({"blocks": []})
+    d = build_selftest_dump()
+    with pytest.raises(ValueError):
+        d.set_block(128, b"\x00" * 4)
+    with pytest.raises(ValueError):
+        d.set_block(-1, b"\x00" * 4)
+    jd = Dump.from_json({"blocks": {"0": "FFFFFFFF"}, "meta": []})
+    assert jd.meta == {}
+
+
+def test_save_dump_empty_blocks_and_saved_at(tmp_path):
+    d = Dump(uid="UNKNOWN", chip="SRIX4K", blocks={})
+    jp, bp = save_dump(d, tmp_path / "empty")
+    assert jp.exists() and bp.exists() and bp.stat().st_size == 0
+    assert "saved_at" in d.meta and "bin_range" not in d.meta
+    d2 = load_dump(jp)
+    assert d2.blocks == {}
+
+
+def test_load_dump_rejects_oversize_bin(tmp_path):
+    p = tmp_path / "big.bin"
+    p.write_bytes(b"\xFF" * ((SRIX4K_BLOCKS + 1) * 4))
+    with pytest.raises(ValueError):
+        load_dump(p)
+
+
+def test_infer_uid_ignores_otp_garbage():
+    d = build_selftest_dump()
+    d.uid = "UNKNOWN"
+    d.set_block(0, b"\x00\x00\x00\x0F")
+    d.set_block(1, b"\xFF\xFF\xFF\xFF")
+    assert infer_uid(d) == "UNKNOWN"
+    d.set_block(0, bytes.fromhex("E1129044"))
+    d.set_block(1, bytes.fromhex("7B1A02D0"))
+    assert infer_uid(d) == "D0021A7B449012E1"
+    d.set_block(0, bytes.fromhex("D0021A7B"))
+    d.set_block(1, bytes.fromhex("449012E1"))
+    assert infer_uid(d) == "D0021A7B449012E1"

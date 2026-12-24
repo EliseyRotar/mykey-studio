@@ -149,37 +149,16 @@ def cmd_parse(args: argparse.Namespace) -> int:
     print(f"BLOCCHI: {len(d.blocks)}")
     print()
     recs = parse_dump(d)
-    print("BLOCCO | HEX      | LE_u32       | INV_LE_u32   | EUR(inv) | RUOLO                 | CONF      | NOTE")
-    print("-------|----------|--------------|--------------|----------|-----------------------|-----------|-----")
+    print("BLOCCO | HEX      | LE_u32       | INV_LE_u32   | RUOLO                 | CONF      | NOTE")
+    print("-------|----------|--------------|--------------|-----------------------|-----------|-----")
     for r in recs:
         b = r.data
         le = le_u32(b)
         inv = 0xFFFFFFFF - le
-        eur = ""
-        if r.index in (5, 6):
-            if b[2] == 0xFF and b[3] == 0xFF:
-                low = struct.unpack("<H", b[:2])[0]
-                eur = cents_to_eur(0xFFFF - low)
-            elif b[2] == 0x00 and b[3] == 0x00:
-                eur = cents_to_eur(le)
-            else:
-                eur = f"?{cents_to_eur(le)}"
-        print(f"{r.index:03d}    | {r.data_hex:<8} | {le:12} | {inv:12} | {eur:<8} | {r.role:<21} | {r.confidence:<9} | {r.note}")
-    if 5 in d.blocks:
-        b5 = d.block_bytes(5)
-        print()
-        print("INTERPRETAZIONE CREDITO:")
-        print(f"  block5 raw={b5.hex().upper()} LE32={le_u32(b5)} ({cents_to_eur(le_u32(b5))})")
-        if b5[2] == 0x00 and b5[3] == 0x00:
-            print("  encoding: LE32 diretto (coerente con fatto accertato pre-20/11)")
-        elif b5[2] == 0xFF and b5[3] == 0xFF:
-            low = struct.unpack("<H", b5[:2])[0]
-            print(f"  encoding: LOW16 decrementale, valore={0xFFFF - low} ({cents_to_eur(0xFFFF - low)})")
-    if 6 in d.blocks:
-        b6 = d.block_bytes(6)
-        low6 = struct.unpack("<H", b6[:2])[0]
-        if b6[2] == 0xFF and b6[3] == 0xFF:
-            print(f"  block6 raw={b6.hex().upper()} LOW16_DEC={0xFFFF - low6} ({cents_to_eur(0xFFFF - low6)})")
+        print(f"{r.index:03d}    | {r.data_hex:<8} | {le:12} | {inv:12} | {r.role:<21} | {r.confidence:<9} | {r.note}")
+    print()
+    print("NOTA: block 0x05 = LOCK ID (byte basso 0x7F = Lock ID attivo), block 0x06 = contatore OTP;")
+    print("      il credito MyKey non e' in chiaro in block 5/6: vedi formato legacy 0x21/0x25 sotto.")
     an = mikai_analyze(d)
     print()
     if an.get("available"):
@@ -232,12 +211,25 @@ def cmd_checksum(args: argparse.Namespace) -> int:
         where = args.verify_where
         size = args.verify_size
         endian = args.verify_endian
+        if not (0 <= blk < 128):
+            raise ValueError(f"--verify-block fuori range 0..127: {blk}")
+        if where == "full" and (size != 4 or endian not in ("le32", "be32")):
+            raise ValueError("--verify-where full richiede --verify-size 4 e --verify-endian le32|be32")
+        if where in ("low16", "high16") and (size != 2 or endian not in ("le16", "be16")):
+            raise ValueError(f"--verify-where {where} richiede --verify-size 2 e --verify-endian le16|be16")
+        if where.startswith("byte") and (size != 1 or endian != "u8"):
+            raise ValueError(f"--verify-where {where} richiede --verify-size 1 e --verify-endian u8")
+        if blk not in d.blocks:
+            raise ValueError(f"blocco {blk} assente nel dump")
         indices = blocks_from_arg(args.window)
-        window = collect_blocks(d, indices)
+        missing = [i for i in indices if i not in d.blocks]
+        if missing:
+            raise ValueError(f"blocchi della finestra assenti nel dump: {missing[:8]}")
         name = args.algo if args.algo != "auto" else "sum16_le"
         if name not in CHECK_ALGOS:
             print(f"Algo sconosciuto: {name}")
             return 2
+        window = collect_blocks(d, indices)
         val = CHECK_ALGOS[name](window) & ((1 << (size * 8)) - 1)
         got = read_location(d.block_bytes(blk), where, size, endian)
         print()
@@ -294,6 +286,8 @@ def cmd_write(args: argparse.Namespace) -> int:
             raise SystemExit("--block richiesto")
         if args.value_hex is None and args.credit is None:
             raise SystemExit("specificare --hex oppure --credit")
+        if not (0 <= block < 128):
+            raise ValueError(f"--block fuori range 0..127: {block}")
         if args.value_hex is not None:
             data = parse_hex(args.value_hex)
         else:
@@ -306,6 +300,9 @@ def cmd_write(args: argparse.Namespace) -> int:
         print(f"[write] target block={block} data={data.hex().upper()} backend={args.backend} dry_run={args.dry_run}")
 
         ref = load_dump(pathlib.Path(args.ref)) if args.ref else None
+        if ref:
+            # controllo UID in sola lettura PRIMA di qualsiasi backup o scrittura
+            verify_uid_match(backend, ref.uid)
 
         backup_blocks = blocks_from_arg(args.backup_blocks)
         if not args.no_backup:
@@ -315,7 +312,6 @@ def cmd_write(args: argparse.Namespace) -> int:
             print("[write] ATTENZIONE: backup disabilitato (--no-backup)")
 
         if ref:
-            verify_uid_match(backend, ref.uid)
             integ = pre_write_integrity(backend, ref, [block])
             print("[write] pre-write integrity:")
             print(json.dumps(integ, indent=2, ensure_ascii=False))
@@ -346,7 +342,9 @@ def cmd_write(args: argparse.Namespace) -> int:
             print("[write] ERRORE: readback mismatch")
             return 2
 
-        post = read_full_dump(backend, sorted({0, 1, 2, 3, 4, 5, 6, 7, 8, block}), echo=False)
+        post = read_full_dump(backend, list(range(128)), echo=False)
+        if post.uid == "UNKNOWN" and ref is not None:
+            post.uid = ref.uid
         ts = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
         post_base = pathlib.Path(args.backup_dir) / f"postwrite_{post.uid}_{ts}"
         jp, _ = save_dump(post, post_base)
@@ -422,10 +420,18 @@ def cmd_verify(args: argparse.Namespace) -> int:
         ref = load_dump(pathlib.Path(args.dump))
         blocks = blocks_from_arg(args.blocks)
         blocks = [b for b in blocks if b in ref.blocks]
+        if not blocks:
+            eprint(f"[verify] nessun blocco in comune tra --blocks e il dump {args.dump} ({len(ref.blocks)} blocchi)")
+            return 2
         print(f"[verify] dump={args.dump} uid_ref={ref.uid} blocks={len(blocks)}")
+        uid_mismatch = False
         try:
-            uid = backend.get_uid()
+            uid = backend.get_uid().upper()
             print(f"[verify] uid_tag={uid}")
+            exp = ref.uid.strip().upper()
+            if exp not in ("UNKNOWN", "", "FFFFFFFFFFFFFFFF") and uid != exp:
+                uid_mismatch = True
+                print(f"[verify] WARNING: UID tag {uid} diverso da UID ref {exp}")
         except Exception as ex:
             print(f"[verify] uid_tag=ERROR:{ex}")
         diffs = 0
@@ -437,8 +443,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 print(f"[DIFF] block {b:03d} tag={cur.hex().upper()} ref={want.hex().upper()}")
             else:
                 print(f"[OK]   block {b:03d} {cur.hex().upper()}")
-        print(f"[verify] differenze={diffs}/{len(blocks)}")
-        return 0 if diffs == 0 else 1
+        print(f"[verify] differenze={diffs}/{len(blocks)}" + (" uid_mismatch=True" if uid_mismatch else ""))
+        return 0 if (diffs == 0 and not uid_mismatch) else 1
     finally:
         backend.close()
 
@@ -579,6 +585,17 @@ def cmd_patch_credit(args: argparse.Namespace) -> int:
             if args.dry_run:
                 print("[patch] dry-run: nessuna scrittura")
                 return 0
+            target_blocks = sorted(int(k) for k in plan["blocks"])
+            if d.uid.upper() not in ("UNKNOWN", ""):
+                verify_uid_match(backend, d.uid)
+            integ = pre_write_integrity(backend, d, target_blocks)
+            if not integ["ok"]:
+                print("[patch] integrita' pre-write FALLITA:")
+                print(json.dumps(integ, indent=2, ensure_ascii=False))
+                print("[patch] scrittura annullata")
+                return 1
+            if integ["warnings"]:
+                eprint(f"[patch] warnings pre-write: {len(integ['warnings'])}")
             if not args.no_backup:
                 ts = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
                 base = pathlib.Path(args.backup_dir) / f"prepatch_{d.uid}_{ts}"
@@ -590,7 +607,7 @@ def cmd_patch_credit(args: argparse.Namespace) -> int:
                     print("[patch] annullato")
                     return 1
             errors = 0
-            for idx in sorted(int(k) for k in plan["blocks"]):
+            for idx in target_blocks:
                 data = bytes.fromhex(plan["blocks"][idx])
                 try:
                     backend.write_block(idx, data)
@@ -599,10 +616,13 @@ def cmd_patch_credit(args: argparse.Namespace) -> int:
                     print(f"[patch] block 0x{idx:02X} = {data.hex().upper()} readback={rb.hex().upper()} ok={ok}")
                     if not ok:
                         errors += 1
+                        print("[patch] readback mismatch: scrittura interrotta")
+                        break
                 except Exception as ex:
                     errors += 1
-                    print(f"[patch] ERRORE block 0x{idx:02X}: {ex}")
-            post_blocks = sorted(set(list(plan["blocks"].keys()) + list(range(0x10, 0x40))))
+                    print(f"[patch] ERRORE block 0x{idx:02X}: {ex} (scrittura interrotta)")
+                    break
+            post_blocks = list(range(128))
             post = read_full_dump(backend, post_blocks, echo=False)
             post.uid = d.uid
             post.meta["patch"] = {
@@ -630,6 +650,8 @@ def cmd_patch_credit(args: argparse.Namespace) -> int:
         if args.out
         else pathlib.Path(args.input).with_name(pathlib.Path(args.input).stem + ".patched.json")
     )
+    if out_path.with_suffix(".json").resolve() == pathlib.Path(args.input).resolve():
+        raise ValueError("--out coincide con il file di input: scegliere un altro percorso")
     out_d.meta["patch"] = {
         "source": str(args.input),
         "old_credit_cents": plan["old_credit_cents"],
@@ -668,7 +690,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("dump", help="Legge blocchi e salva dump JSON+BIN")
     add_backend(sp)
-    sp.add_argument("--blocks", default="0-63", help="es. 0-31 | 0-63 | 0-127 | all | 0,1,5,6")
+    sp.add_argument("--blocks", default="all", help="default all (0-127); es. 0-31 | 0-63 | 0x20-0x2F | 0,1,5,6")
     sp.add_argument("--out", default="dumps/dump", help="base path output (senza estensione)")
     sp.add_argument("--chip", default="SRIX4K/ST25TB04K")
     sp.set_defaults(func=cmd_dump)
@@ -701,7 +723,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--encoding", default="low16_direct", choices=list(CREDIT_ENCODINGS.keys()))
     sp.add_argument("--ref", default=None, help="dump JSON di riferimento per UID/integrity check")
     sp.add_argument("--backup-dir", default="dumps")
-    sp.add_argument("--backup-blocks", default="0-31")
+    sp.add_argument("--backup-blocks", default="all", help="default all (0-127) per un dump completo")
     sp.add_argument("--no-backup", action="store_true")
     sp.add_argument("--dry-run", action="store_true")
     sp.add_argument("--force", action="store_true")
@@ -711,9 +733,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("restore", help="Ripristina blocchi da dump")
     add_backend(sp)
     sp.add_argument("--from", dest="dump", required=True)
-    sp.add_argument("--blocks", default="0-31")
+    sp.add_argument("--blocks", default="all", help="default all: tutti i blocchi presenti nel dump")
     sp.add_argument("--backup-dir", default="dumps")
-    sp.add_argument("--backup-blocks", default="0-31")
+    sp.add_argument("--backup-blocks", default="all", help="default all (0-127) per un dump completo")
     sp.add_argument("--no-backup", action="store_true")
     sp.add_argument("--dry-run", action="store_true")
     sp.add_argument("--yes", action="store_true")
@@ -722,7 +744,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("verify", help="Confronta tag con dump")
     add_backend(sp)
     sp.add_argument("--against", dest="dump", required=True)
-    sp.add_argument("--blocks", default="0-31")
+    sp.add_argument("--blocks", default="all", help="default all: tutti i blocchi presenti nel dump")
     sp.set_defaults(func=cmd_verify)
 
     sp = sub.add_parser("info", help="Info backend/tag")
@@ -757,7 +779,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--day", type=int, default=None)
     sp.add_argument("--month", type=int, default=None)
     sp.add_argument("--year", type=int, default=None, help="anno 0..99 oppure 2000..2099")
-    sp.add_argument("--read-blocks", default="0-63", help="blocchi da leggere dal tag (default 0-63)")
+    sp.add_argument("--read-blocks", default="all", help="blocchi da leggere dal tag (default all = 0-127)")
     sp.add_argument("--backup-dir", default="dumps")
     sp.add_argument("--no-backup", action="store_true")
     sp.add_argument("--dry-run", action="store_true")

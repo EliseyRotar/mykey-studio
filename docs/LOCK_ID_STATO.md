@@ -34,9 +34,31 @@ Quando il marker `0x7F` su block 5 e' presente e il CRC legacy `0x21/0x25` non t
 
 Nessun bypass pubblico: le fonti esaminate (libmikai 4.1.0, Proxmark3 Iceman, `flipup` di Dic 2026, nfc-srix-tools) implementano solo il formato legacy e al piu' un controllo di Lock ID (`coges_check_lock_id` in flipup), senza decodifica del contenuto Lock ID.
 
+## Evidenze dal forum Inforge (thread 624835, ott-nov 2026)
+
+Fonti: utenti anonimi del forum, dichiarazioni non verificate e senza dump/codice allegato. Riepilogo:
+
+- chiavette nuova gen SRIX4K/ST25TB04K; dopo l'aggiornamento del distributore (Lock ID attivo) il tearing del blocco 6 a `FE FF FF FF` riesce ma il distributore rifiuta comunque (jaco-inforge): il Lock ID non e' il contatore OTP;
+- reset Mikai + reimport vendor pre-LockID + credito: Mikai mostra `IS BOUND: yes`, chiave valida, `Lock ID: no`, ma il distributore aggiornato rifiuta (lampeggio rosso/bip). Su un distributore non aggiornato la stessa chiavetta funziona: le macchine aggiornate accettano solo il formato Lock ID;
+- Babbeo2026 dichiara di riuscire a spendere piu' volte lo stesso credito con dump + ripristino di una chiavetta Lock ID con credito: e' un rollback del dump integrale, non una forgiatura. Afferma anche che la macchinetta genera una chiave di cifratura basata sull'UID e che resettando si perde lo stato Lock ID (recuperabile solo dal gestore);
+- Stikki ipotizza una blacklist degli UID lato centralina (solo per macchine collegate): in quel caso nessun dump/ripristino funziona; SRIX4K non ha UID riscrivibile, servirebbe un emulatore;
+- Sebirblu: se il Lock ID fosse rimovibile tornando al formato legacy la chiavetta rifunzionerebbe, a patto di non essere in blacklist;
+- il blocco 6 a zero e' considerato irreversibile (Stikki);
+- diversi utenti dichiarano di avere chiavette vergini o dump funzionanti (Beckdeck, Antonio1988, mrpoppy) ma nessun dump pubblico e' stato allegato al thread; contatti solo via Telegram/privati;
+- jaco-inforge chiede la formula dei "checksum" per 0x18, 0x19, 0x1C, 0x1D: il formato legacy noto usa vendor in 0x18/0x19 con scramble+CRC standard (nessun checksum separato), 0x1C/0x1D non compaiono in parsemykey.c/libmikai; il ruolo di 0x1C/0x1D resta da verificare su dump reali;
+- l'errore di segmentazione riportato con Mikai riguarda `libnfc.driver.acr122_usb` (lettore/tag in movimento), non il formato MyKey.
+
 ## Perche' e' bloccato
 
 L'utente dispone solo di chiavi vecchie bloccate; il lettore ACR122U attuale e' rotto (nessun LED) e il sostituto e' in arrivo. La chiave nuova sara' acquistata dal 16/01/2027. Servono dump pre/post inserimento in macchinetta per ottenere esempi del formato Lock ID generati dal sistema.
+
+## Implicazioni operative
+
+1. Chiavetta nuova: dump completo 0-127 PRIMA di qualsiasi inserimento (verginita') e subito DOPO la prima attivazione/ricarica (stato Lock ID generato dalla macchinetta). Confronto con `diff`: e' l'unico modo per isolare i blocchi che la macchinetta scrive per il Lock ID.
+2. Non azzerare la chiave Lock ID (reset OTP/vendor) finche' non c'e' un dump completo ripristinabile: lo stato Lock ID valido e' l'unica cosa che la macchinetta accetta. Salvare sempre il dump completo post-ricarica prima di spendere.
+3. Rollback (dump di una chiavetta Lock ID con credito -> spendi -> `restore` integrale 0-127) e' l'unica strategia pubblica riportata come funzionante; richiede dump completo (128 blocchi) e UID identico, e fallisce se la centralina mette in blacklist l'UID o tiene stato lato server. Usare `restore` con backup completo (default 0-127).
+4. Tearing del blocco 6 e reset/rebind legacy non sbloccano le macchine aggiornate: non insistire su queste strade.
+5. Per il formato Lock ID servono dump reali: cercare/ottenere (senza Telegram) un dump pre-LockID e uno post-LockID della stessa chiavetta o di due chiavette identiche; i dump pubblici non esistono ancora.
 
 ## Esperimenti da fare appena disponibili i dump
 
@@ -45,6 +67,7 @@ L'utente dispone solo di chiavi vecchie bloccate; il lettore ACR122U attuale e' 
 3. Sui blocchi cambiati provare le stesse relazioni legacy (XOR con sk calcolata dal pre, XOR con keyid, CRC, scramble) per capire quale parte resta legacy e quale cambia.
 4. Confrontare piu' chiavi bloccate note: verificare se il marker e' sempre `0x7F`, se `block 6` (OTP) e `0x18/0x19` seguono le formule legacy anche con Lock ID attivo.
 5. Test di ipotesi su `0x21/0x25`: XOR con `sk` ottenuta da UID con vendor/OTP modificati, oppure con costanti del lettore; verificare CRC dopo decode.
-6. Se disponibile un secondo lettore o Proxmark3, dump incrociati per escludere errori di lettura.
+6. Verificare il ruolo di `0x1C/0x1D` (citati sul forum come codici di associazione): confronto pre/post Lock ID e con le copie 0x18/0x19.
+7. Se disponibile un secondo lettore o Proxmark3, dump incrociati per escludere errori di lettura.
 
 Fino ad allora `decode-mikai` segnala esplicitamente `LOCK ID ATTIVO` e `patch-credit` si rifiuta di operare su dump con credito legacy non valido.

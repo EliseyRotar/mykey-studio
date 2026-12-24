@@ -234,7 +234,7 @@ class Mikav5GUI:
         self.pm3_var = tk.StringVar(value="pm3")
         self.port_var = tk.StringVar(value="")
         self.start_var = tk.StringVar(value="0")
-        self.count_var = tk.StringVar(value="64")
+        self.count_var = tk.StringVar(value="128")
         self.status_var = tk.StringVar(value="Pronto")
 
         self.credit_var = tk.StringVar(value="0.00")
@@ -259,10 +259,13 @@ class Mikav5GUI:
         w.label(top, "Backend").grid(row=0, column=0, padx=4, pady=2, sticky="w")
         w.option(top, self.backend_var, ["pcsc", "libnfc", "pm3", "file"], command=lambda _v: self._sync_backend_controls()).grid(row=0, column=1, padx=4, pady=2, sticky="w")
         w.label(top, "Reader idx").grid(row=0, column=2, padx=4, pady=2, sticky="w")
-        w.entry(top, self.reader_var, width=5).grid(row=0, column=3, padx=4, pady=2, sticky="w")
+        self._reader_entry = w.entry(top, self.reader_var, width=5)
+        self._reader_entry.grid(row=0, column=3, padx=4, pady=2, sticky="w")
         w.label(top, "File / pm3").grid(row=0, column=4, padx=4, pady=2, sticky="w")
-        w.entry(top, self.path_var, width=56).grid(row=0, column=5, padx=4, pady=2, sticky="we")
-        w.button(top, "Sfoglia...", self.choose_file).grid(row=0, column=6, padx=4, pady=2)
+        self._path_entry = w.entry(top, self.path_var, width=56)
+        self._path_entry.grid(row=0, column=5, padx=4, pady=2, sticky="we")
+        self._browse_btn = w.button(top, "Sfoglia...", self.choose_file)
+        self._browse_btn.grid(row=0, column=6, padx=4, pady=2)
         w.button(top, "Connetti", self.connect).grid(row=0, column=7, padx=4, pady=2)
         w.button(top, "Disconnetti", self.disconnect).grid(row=0, column=8, padx=4, pady=2)
         top.grid_columnconfigure(5, weight=1)
@@ -361,8 +364,18 @@ class Mikav5GUI:
         w.button(f, "Ripristina selezionato", self.restore_selected).grid(row=2, column=1, padx=4, pady=4)
 
     # ---- helpers ----
+    @staticmethod
+    def _set_widget_state(widget: object, enabled: bool) -> None:
+        try:
+            widget.configure(state="normal" if enabled else "disabled")  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
     def _sync_backend_controls(self) -> None:
-        pass
+        name = self.backend_var.get()
+        self._set_widget_state(getattr(self, "_reader_entry", None), name == "pcsc")
+        self._set_widget_state(getattr(self, "_path_entry", None), name == "file")
+        self._set_widget_state(getattr(self, "_browse_btn", None), name == "file")
 
     def _append_log(self, msg: str) -> None:
         ts = dt.datetime.now().strftime("%H:%M:%S")
@@ -478,10 +491,13 @@ class Mikav5GUI:
             self._append_log("nessun backend connesso")
             return
         try:
-            start = int(self.start_var.get())
-            count = int(self.count_var.get())
+            start = int(self.start_var.get(), 0)
+            count = int(self.count_var.get(), 0)
         except ValueError:
             self._append_log("start/count non validi")
+            return
+        if not (0 <= start < SRIX4K_BLOCKS) or count <= 0:
+            self._append_log(f"start/count fuori range (start 0..{SRIX4K_BLOCKS - 1}, count > 0)")
             return
         blocks = list(range(start, min(start + count, SRIX4K_BLOCKS)))
         b = self.backend
@@ -498,8 +514,12 @@ class Mikav5GUI:
 
     def _load_dump_into_view(self, d: Dump, keep_plan: bool = True) -> None:
         self.dump = d
-        self._populate_tree(d)
-        self._update_analysis(d)
+        if not keep_plan:
+            self.plan = None
+        an = mikai_analyze(d)
+        self.analysis = an
+        self._populate_tree(d, an)
+        self._update_analysis(d, an)
 
     def _legacy_extras(self, an: dict | None, d: Dump) -> dict[int, str]:
         extra: dict[int, str] = {}
@@ -518,10 +538,12 @@ class Mikav5GUI:
             extra[0x3C] = f"ptr slot={an['tx_pointer']}"
         return extra
 
-    def _populate_tree(self, d: Dump) -> None:
+    def _populate_tree(self, d: Dump, an: dict | None = None) -> None:
         for i in self.tree.get_children():
             self.tree.delete(i)
-        extras = self._legacy_extras(self.analysis if self.analysis else mikai_analyze(d), d)
+        if an is None:
+            an = self.analysis if (self.dump is d and self.analysis) else mikai_analyze(d)
+        extras = self._legacy_extras(an, d)
         for idx in sorted(d.blocks):
             role, _conf, note = role_for(idx)
             extra = annotate_block(idx, d.block_bytes(idx), d)
@@ -530,8 +552,9 @@ class Mikav5GUI:
                 full = extras[idx] + " | " + full
             self.tree.insert("", "end", values=(f"{idx:03d}", d.blocks[idx], role, full))
 
-    def _update_analysis(self, d: Dump) -> None:
-        an = mikai_analyze(d)
+    def _update_analysis(self, d: Dump, an: dict | None = None) -> None:
+        if an is None:
+            an = self.analysis if (self.dump is d and self.analysis) else mikai_analyze(d)
         self.analysis = an
         lines = [f"UID: {d.uid}  chip: {d.chip}  blocchi: {len(d.blocks)}"]
         if not an.get("available"):
@@ -573,7 +596,11 @@ class Mikav5GUI:
         if not p:
             return
         base = pathlib.Path(p).with_suffix("")
-        jp, bp = save_dump(self.dump, base)
+        try:
+            jp, bp = save_dump(self.dump, base)
+        except Exception as ex:
+            self._append_log(f"salvataggio fallito: {ex}")
+            return
         self._append_log(f"salvato {jp} e {bp}")
 
     def load_file(self, path: str | None) -> None:
@@ -633,10 +660,32 @@ class Mikav5GUI:
         def job() -> dict:
             ts = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
             backup_dir.mkdir(parents=True, exist_ok=True)
-            pre_path, _ = save_dump(d, backup_dir / f"prepatch_{d.uid}_{ts}")
+            idxs = sorted(int(k) for k in plan["blocks"])
+            # rilegge il tag: verifica UID e che i blocchi da modificare siano quelli su cui
+            # e' stato calcolato il piano, poi salva il backup completo (0-127) dal tag
+            tag_uid = ""
+            try:
+                tag_uid = b.get_uid().upper()
+            except Exception:
+                tag_uid = "UNKNOWN"
+            if d.uid.upper() not in ("UNKNOWN", "") and tag_uid != "UNKNOWN" and tag_uid != d.uid.upper():
+                return {"written": [], "errors": [f"UID mismatch: atteso {d.uid} letto {tag_uid}; scrittura annullata"],
+                        "backup": "", "post": "", "aborted": True}
+            pre = read_full_dump(b, list(range(SRIX4K_BLOCKS)), echo=False)
+            if pre.uid == "UNKNOWN":
+                pre.uid = d.uid
+            pre_path, _ = save_dump(pre, backup_dir / f"prepatch_{pre.uid}_{ts}")
+            stale = []
+            for idx in idxs:
+                cur = b.read_block(idx)
+                if cur.hex().upper() != d.blocks.get(idx, "").upper():
+                    stale.append(f"block 0x{idx:02X} diverso dal dump ({cur.hex().upper()})")
+            if stale:
+                return {"written": [], "errors": ["piano non piu' valido, tag cambiato: " + "; ".join(stale)],
+                        "backup": str(pre_path), "post": "", "aborted": True}
             written = []
             errors = []
-            for idx in sorted(int(k) for k in plan["blocks"]):
+            for idx in idxs:
                 data = bytes.fromhex(plan["blocks"][idx])
                 try:
                     b.write_block(idx, data)
@@ -645,11 +694,19 @@ class Mikav5GUI:
                         written.append(idx)
                     else:
                         errors.append(f"block 0x{idx:02X} readback {rb.hex().upper()}")
+                        break
                 except Exception as ex:
                     errors.append(f"block 0x{idx:02X}: {ex}")
-            new_dump = apply_plan_to_dump(d, plan)
-            post_path, _ = save_dump(new_dump, backup_dir / f"postpatch_{d.uid}_{ts}")
-            return {"written": written, "errors": errors, "backup": str(pre_path), "post": str(post_path)}
+                    break
+            post = read_full_dump(b, list(range(SRIX4K_BLOCKS)), echo=False)
+            post.uid = pre.uid
+            post.meta["patch"] = {
+                "old_credit_cents": plan["old_credit_cents"],
+                "new_credit_cents": plan["new_credit_cents"],
+                "errors": errors,
+            }
+            post_path, _ = save_dump(post, backup_dir / f"postpatch_{pre.uid}_{ts}")
+            return {"written": written, "errors": errors, "backup": str(pre_path), "post": str(post_path), "aborted": False}
 
         self._bg(job, self._on_patch_applied)
 
@@ -657,11 +714,18 @@ class Mikav5GUI:
         self._append_log(f"patch applicata: scritti={res['written']} errori={len(res['errors'])}")
         for e in res["errors"]:
             self._append_log("  " + e)
-        self._append_log(f"backup={res['backup']} post={res['post']}")
-        if self.dump and self.plan:
-            self.dump = apply_plan_to_dump(self.dump, self.plan)
-            self._populate_tree(self.dump)
-            self._update_analysis(self.dump)
+        if res["backup"]:
+            self._append_log(f"backup={res['backup']}")
+        if res["post"]:
+            self._append_log(f"post={res['post']}")
+        if self.dump and self.plan and res["written"]:
+            for idx in res["written"]:
+                self.dump.set_block(idx, bytes.fromhex(self.plan["blocks"][idx]))
+            if not res["errors"]:
+                self.plan = None
+            self.analysis = mikai_analyze(self.dump)
+            self._populate_tree(self.dump, self.analysis)
+            self._update_analysis(self.dump, self.analysis)
 
     def save_patch_offline(self) -> None:
         if not self.dump:
@@ -685,6 +749,8 @@ class Mikav5GUI:
             return
         try:
             block = int(self.write_block_var.get(), 0)
+            if not (0 <= block < SRIX4K_BLOCKS):
+                raise ValueError(f"blocco fuori range 0..{SRIX4K_BLOCKS - 1}")
             data = parse_hex(self.write_hex_var.get())
             if len(data) != 4:
                 raise ValueError("servono 4 byte hex")
@@ -700,13 +766,10 @@ class Mikav5GUI:
             ts = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
             backup_dir.mkdir(parents=True, exist_ok=True)
             old = b.read_block(block)
-            uid = ""
-            try:
-                uid = b.get_uid()
-            except Exception:
-                uid = "UNKNOWN"
-            bk_dump = Dump(uid=uid, chip="SRIX4K/ST25TB04K", blocks={block: old.hex().upper()}, meta={"source": "prewrite"})
-            jp, _ = save_dump(bk_dump, backup_dir / f"prewrite_{uid}_{ts}")
+            bk_dump = read_full_dump(b, list(range(SRIX4K_BLOCKS)), echo=False)
+            if bk_dump.uid == "UNKNOWN":
+                bk_dump.uid = self.dump.uid if self.dump else "UNKNOWN"
+            jp, _ = save_dump(bk_dump, backup_dir / f"prewrite_{bk_dump.uid}_{ts}")
             b.write_block(block, data)
             rb = b.read_block(block)
             return {"block": block, "old": old.hex().upper(), "new": data.hex().upper(), "rb": rb.hex().upper(), "ok": rb == data, "backup": str(jp)}
@@ -765,7 +828,16 @@ class Mikav5GUI:
         def job() -> dict:
             ts = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
             backup_dir.mkdir(parents=True, exist_ok=True)
-            pre = read_full_dump(b, blocks, echo=False)
+            tag_uid = ""
+            try:
+                tag_uid = b.get_uid().upper()
+            except Exception:
+                tag_uid = "UNKNOWN"
+            if ref.uid.upper() not in ("UNKNOWN", "") and tag_uid != "UNKNOWN" and tag_uid != ref.uid.upper():
+                return {"written": [], "errors": [f"UID mismatch: atteso {ref.uid} letto {tag_uid}; ripristino annullato"], "backup": ""}
+            pre = read_full_dump(b, list(range(SRIX4K_BLOCKS)), echo=False)
+            if pre.uid == "UNKNOWN":
+                pre.uid = ref.uid
             pre_path, _ = save_dump(pre, backup_dir / f"prerestore_{pre.uid}_{ts}")
             written = []
             errors = []
@@ -781,8 +853,10 @@ class Mikav5GUI:
                         written.append(blk)
                     else:
                         errors.append(f"block {blk}: readback {rb.hex().upper()} != {want.hex().upper()}")
+                        break
                 except Exception as ex:
                     errors.append(f"block {blk}: {ex}")
+                    break
             return {"written": written, "errors": errors, "backup": str(pre_path)}
 
         self._bg(job, self._on_restored)

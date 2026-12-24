@@ -709,3 +709,88 @@ def test_python_module_entry(capsys, monkeypatch):
         runpy.run_module("mykey_studio", run_name="__main__")
     assert exc.value.code == 0
     assert "Uso:" in capsys.readouterr().out
+
+
+def test_action_tearplan_invalid_params(tmp_path):
+    app, _term, _keys = _app(tmp_path, [])
+    alerts: list[tuple[str, str, str]] = []
+    app._alert = lambda title, message, level="info": alerts.append((title, str(message), level))  # type: ignore[method-assign]
+    app._form = lambda *a, **k: ["200", "800"]  # type: ignore[method-assign]
+    app.action_tearplan()
+    assert alerts and alerts[-1][2] == "error"
+    assert "fuori range" in alerts[-1][1]
+
+
+def test_patch_apply_aborts_if_tag_changed(tmp_path):
+    app, _term, _keys = _app(tmp_path, [])
+    hw = FakeHW(build_selftest_dump())
+    app.backend = hw
+    app.backend_kind = "pcsc"
+    app._set_dump(build_selftest_dump(), "selftest")
+    app._progress = lambda title, fn: fn()  # type: ignore[method-assign]
+    frames: list[tuple[str, str, str]] = []
+    app._alert = lambda title, lines, level="info": frames.append((title, str(lines), level))  # type: ignore[method-assign]
+    app._confirm = lambda *a, **k: True  # type: ignore[method-assign]
+    app._form = lambda *a, **k: ["5,00", "01/02/2027"]  # type: ignore[method-assign]
+    app._choice = lambda *a, **k: 0  # type: ignore[method-assign]
+    assert app._make_plan() is not None
+    assert app.plan is not None
+    hw.dump.set_block(0x21, b"\x00\x00\x00\x00")
+    app._report = lambda title, lines, level="info": frames.append((title, str(lines), level))  # type: ignore[method-assign]
+    with pytest.raises(BackendError, match="non piu' valido"):
+        app.action_patch_apply()
+    assert hw.writes == []
+
+
+def test_write_block_backup_complete(tmp_path):
+    app, _term, _keys = _app(tmp_path, [])
+    hw = FakeHW(build_selftest_dump())
+    app.backend = hw
+    app.backend_kind = "pcsc"
+    app._set_dump(build_selftest_dump(), "selftest")
+    app._progress = lambda title, fn: fn()  # type: ignore[method-assign]
+    app._alert = lambda *a, **k: None  # type: ignore[method-assign]
+    app._confirm = lambda *a, **k: True  # type: ignore[method-assign]
+    app._form = lambda *a, **k: ["7", "AABBCCDD"]  # type: ignore[method-assign]
+    app.action_write_block()
+    pre = sorted((tmp_path / "dumps").glob("prewrite_*.json"))
+    assert pre
+    d = load_dump(pre[0])
+    assert len(d.blocks) == 128
+    post = sorted((tmp_path / "dumps").glob("postwrite_*.json"))
+    assert post and len(load_dump(post[0]).blocks) == 128
+
+
+def test_select_mode_does_not_close_borrowed_keys(monkeypatch):
+    closed: list[bool] = []
+
+    class DummyKeys:
+        def read_key(self):
+            return "enter"
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(launcher, "PosixKeys", DummyKeys)
+    term = FakeTerminal()
+    owned = DummyKeys()
+    assert launcher.select_mode(term, owned) == "gui"
+    assert closed == []
+    assert term.frames and term.active is False
+
+
+def test_select_mode_closes_owned_keys(monkeypatch):
+    closed: list[bool] = []
+
+    class DummyKeys:
+        def read_key(self):
+            return "enter"
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(launcher, "PosixKeys", DummyKeys)
+    monkeypatch.setattr(launcher, "make_key_reader", lambda: DummyKeys())
+    term = FakeTerminal()
+    assert launcher.select_mode(term, None) == "gui"
+    assert closed == [True]

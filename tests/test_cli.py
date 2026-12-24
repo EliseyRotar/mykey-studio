@@ -143,3 +143,86 @@ def test_cli_restore_and_tearplan(tmp_path, capsys):
 def test_cli_unknown_command_exit():
     with pytest.raises(SystemExit):
         cli.main(["nope"])
+
+
+def test_cli_verify_uid_mismatch_and_no_blocks(tmp_path, capsys):
+    d = build_selftest_dump()
+    jp, _bp = save_dump(d, tmp_path / "ref")
+    other = load_dump(jp)
+    other.uid = "D0021A7B449012E1"
+    jp2, _bp = save_dump(other, tmp_path / "tag")
+    rc = cli.main(["verify", "--backend", "file", "--file", str(jp2), "--against", str(jp), "--blocks", "0-7"])
+    assert rc == 1
+    out = capsys.readouterr().out
+    assert "uid_mismatch=True" in out
+    rc = cli.main(["verify", "--backend", "file", "--file", str(jp), "--against", str(jp2), "--blocks", "0-7"])
+    assert rc == 1
+    assert "uid_mismatch=True" in capsys.readouterr().out
+    from mykey_studio.core import Dump
+
+    part = Dump(uid=d.uid, chip=d.chip, blocks={0: d.blocks[0]})
+    pp, _bp = save_dump(part, tmp_path / "part")
+    rc = cli.main(["verify", "--backend", "file", "--file", str(jp), "--against", str(pp), "--blocks", "5-7"])
+    assert rc == 2
+    assert "nessun blocco in comune" in capsys.readouterr().err
+
+
+def test_cli_checksum_verify_invalid_combo(tmp_path, capsys):
+    _d, jp, _bp = _write_selftest(tmp_path)
+    rc = cli.main(["checksum", "--in", str(jp), "--verify-block", "5", "--verify-where", "full",
+                   "--verify-size", "2", "--verify-endian", "le16"])
+    assert rc == 1
+    assert "richiede" in capsys.readouterr().err
+    rc = cli.main(["checksum", "--in", str(jp), "--verify-block", "128"])
+    assert rc == 1
+    assert "fuori range" in capsys.readouterr().err
+    rc = cli.main(["checksum", "--in", str(jp), "--verify-block", "5", "--verify-where", "byte0",
+                   "--verify-size", "2", "--verify-endian", "u8"])
+    assert rc == 1
+    assert "richiede" in capsys.readouterr().err
+    rc = cli.main(["checksum", "--in", str(jp), "--verify-block", "5", "--verify-where", "low16",
+                   "--verify-size", "2", "--verify-endian", "le16", "--window", "0-7", "--algo", "sum16_le"])
+    assert rc in (0, 1)
+    capsys.readouterr()
+
+
+def test_cli_patch_credit_refuses_out_equal_input(tmp_path, capsys):
+    _d, jp, _bp = _write_selftest(tmp_path)
+    rc = cli.main(["patch-credit", "--in", str(jp), "--out", str(jp.with_suffix("")), "--cents", "100"])
+    assert rc == 1
+    assert "coincide" in capsys.readouterr().err
+
+
+def test_cli_write_block_range_and_uid_before_backup(tmp_path, capsys):
+    d = build_selftest_dump()
+    jp, _bp = save_dump(d, tmp_path / "tag")
+    rc = cli.main(["write", "--backend", "file", "--file", str(jp), "--block", "128", "--hex", "11223344",
+                   "--dry-run", "--no-backup"])
+    assert rc == 1
+    assert "fuori range" in capsys.readouterr().err
+    ref = build_selftest_dump()
+    ref.uid = "D0021A7B449012E1"
+    rp, _bp = save_dump(ref, tmp_path / "ref")
+    bdir = tmp_path / "bk"
+    rc = cli.main(["write", "--backend", "file", "--file", str(jp), "--block", "5", "--hex", "FEFFFFFF",
+                   "--ref", str(rp), "--backup-dir", str(bdir), "--yes"])
+    assert rc == 2
+    assert "UID mismatch" in capsys.readouterr().err
+    assert not bdir.exists() or not list(bdir.glob("*"))
+
+
+def test_cli_dump_default_all_blocks(tmp_path, capsys):
+    _d, jp, _bp = _write_selftest(tmp_path)
+    out = tmp_path / "full"
+    rc = cli.main(["dump", "--backend", "file", "--file", str(jp), "--out", str(out)])
+    assert rc == 0
+    assert out.with_suffix(".bin").stat().st_size == 512
+    capsys.readouterr()
+
+
+def test_cli_parse_no_fake_credit_block5(tmp_path, capsys):
+    _d, jp, _bp = _write_selftest(tmp_path)
+    assert cli.main(["parse", "--in", str(jp)]) == 0
+    out = capsys.readouterr().out
+    assert "INTERPRETAZIONE CREDITO" not in out
+    assert "LOCK ID (byte basso 0x7F" in out
