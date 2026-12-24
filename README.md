@@ -1,6 +1,6 @@
 # mykey-studio
 
-Tool Python (CLI + GUI) per leggere, analizzare e scrivere chiavi **Coges MyKey** basate su **SRIX4K / ST25TB04K** (ISO/IEC 14443-B, 128 blocchi da 4 byte = 512 byte).
+Tool Python (TUI + GUI) per leggere, analizzare e scrivere chiavi **Coges MyKey** basate su **SRIX4K / ST25TB04K** (ISO/IEC 14443-B, 128 blocchi da 4 byte = 512 byte).
 
 Include:
 
@@ -8,52 +8,62 @@ Include:
 - patch credito offline o su tag (calcolo + scrittura con backup e verifica readback);
 - backend hardware: **ACR122U via PC/SC** (protocollo PN532 diretto), **Proxmark3 Iceman** (`hf 14b`), **libnfc/nfc-srix-tools** (`srix-dump`/`srix-restore`), **file** (dump JSON/BIN);
 - GUI CustomTkinter con fallback Tkinter/ttk;
-- **TUI interattiva** a schermo intero (menu a frecce/Invio e scorciatoie, senza digitare comandi) con launcher unico GUI/CLI;
+- **TUI interattiva animata** a schermo intero: splash di avvio con logo (chiavetta 3D + teschio), animazioni ambientali, launcher unico TUI/GUI/Self-test, wizard guidato;
 - suite di test (`pytest`) con emulatore PN532/ACR122U, Proxmark3 e srix-tools.
 
 ## Avvio unico
 
 ```bash
-python mikav5.py                 # selettore interattivo: GUI · CLI (TUI) · CLI classica · Self-test · Esci
+python mikav5.py                 # selettore animato: TUI · GUI · Self-test · Esci
 python mikav5.py --gui           # interfaccia grafica
-python mikav5.py --tui           # TUI interattiva a schermo intero
+python mikav5.py --tui           # TUI animata a schermo intero (splash + logo + wizard)
+python mikav5.py --tui --no-anim # TUI senza animazioni (terminali remoti/registrazioni)
 python mikav5.py --tui --file dumps/chiave1.json
 python mikav5.py --tui --check   # verifica rendering senza terminale interattivo
-python mikav5.py --classic ...   # oppure: python mikav5.py <comando> ...  (CLI classica)
+python mikav5.py --selftest      # self-test algoritmo legacy
 python -m mykey_studio           # equivalente a python mikav5.py
 ```
 
-Senza argomenti e con terminale interattivo si apre il selettore (↑↓/Invio, oppure 1-5, G/C/S/Q). Se stdin/stdout non sono un tty viene stampato l'aiuto e la CLI classica resta invariata.
+Senza argomenti e con terminale interattivo si apre il selettore animato (↑↓/Invio, oppure 1-4, T/G/S/Q). La **CLI classica è stata rimossa**: non esistono più `--classic` né i sottocomandi da riga di comando; per l'automazione si usa la TUI o la GUI. Se stdin/stdout non sono un tty viene stampato solo l'aiuto.
 
 ## TUI
 
-Menu a due colonne: voci raggruppate (LETTURA, ANALISI, SCRITTURA, BACKEND, SISTEMA) a sinistra; a destra STATO (backend, UID, dump, credito, Lock ID, patch), ANTEPRIMA della voce selezionata/analisi e LOG in tempo reale. Navigazione con ↑↓/PgUp/PgDn/Home/End, Invio esegue, Esc annulla; scorciatoie dirette in evidenza su ogni voce e nella barra in basso.
+Tema **dark rosso/nero cyberhacker** (palette 256 colori: nero, cremisi, rosso acceso, bianco; verde neon solo per gli stati OK). All'avvio parte una **splash animata** (chiavetta 3D rotante, teschio, logo `MYKEY STUDIO`, barra di caricamento; saltabile con un tasto). Nella schermata principale:
 
-- **LETTURA**: leggi tag (dump completo, salvataggio automatico in `dumps/`), leggi intervallo di blocchi, carica dump, salva dump.
+- header animato con logo, riflesso sul bordo e spinner di stato;
+- menu a due colonne: sezioni (LETTURA, ANALISI, SCRITTURA, BACKEND, SISTEMA) con icone, voce selezionata con evidenziazione pulsante e scorciatoie; nel pannello STATO: backend, UID, avanzamento dump, credito, badge Lock ID lampeggiante, **Prossimo passo** consigliato;
+- ANTEPRIMA della voce selezionata/dell'analisi e LOG in tempo reale con colori per livello;
+- footer con suggerimenti e toast animati;
+- animazioni ambientali continue (10-12 fps) e animazione anche nei dialoghi e durante le operazioni lunghe (spinner + barra + chiavetta).
+
+Nuova voce **Avvio guidato (Z)**: wizard passo-passo che connette il backend, legge il tag, salva il dump, esegue l'analisi e propone patch/salvataggio; con Lock ID attivo blocca la patch legacy.
+
+- **LETTURA**: avvio guidato, leggi tag (dump completo, salvataggio automatico in `dumps/`), leggi intervallo di blocchi, carica dump, salva dump.
 - **ANALISI**: analisi legacy MyKey (credito, key ID, OTP, vendor, session key, storico, Lock ID, verdetto), mappa blocchi, brute-force checksum, diff tra due dump, codifica credito.
 - **SCRITTURA**: patch credito con anteprima (form credito/data) e scelta applica al tag / salva dump patchato offline / torna; applica patch già calcolata; salva dump patchato offline; scrivi blocco singolo con backup e readback; verifica tag contro dump; ripristino dump sul tag; tear plan.
 - **BACKEND**: connetti/cambia (PC/SC ACR122U, libnfc, Proxmark3, file), info lettore/tag, disconnetti.
 - **SISTEMA**: elenco backup in `dumps/`, self-test, log completo, guida rapida, esci.
 - Dialoghi modali: elenchi a scelta con descrizione, moduli a più campi con validazione (cursore, Backspace, Tab), conferme Sì/No (Y/N), report scrollabili e file picker (cartelle, `*.json`/`*.bin`, percorso digitato con G).
-- Le operazioni lunghe girano in un thread con spinner e avanzamento; errori backend mostrati in dialogo e registrati nei log.
-- Scorciatoie menu: `L` leggi tutto, `R` intervallo, `F` carica, `S` salva, `A` analisi, `M` mappa, `K` checksum, `D` diff, `E` encoding, `P` patch, `W` applica patch, `O` patch offline, `B` scrivi blocco, `V` verifica, `T` ripristina, `J` tear plan, `C` connetti, `I` info, `N` disconnetti, `U` backup, `?` self-test, `G` log, `H` guida, `Q` esci.
-- Richiede un terminale interattivo (tty), minimo 80x24 caratteri; su Windows abilita VT e UTF-8, su POSIX Raw mode + ripristino terminale in uscita.
+- Le operazioni lunghe girano in un thread con animazione (chiavetta 3D, spinner, barra) e avanzamento; errori backend mostrati in dialogo e registrati nei log.
+- Scorciatoie menu: `Z` avvio guidato, `L` leggi tutto, `R` intervallo, `F` carica, `S` salva, `A` analisi, `M` mappa, `K` checksum, `D` diff, `E` encoding, `P` patch, `W` applica patch, `O` patch offline, `B` scrivi blocco, `V` verifica, `T` ripristina, `J` tear plan, `C` connetti, `I` info, `N` disconnetti, `U` backup, `?` self-test, `G` log, `H` guida, `Q` esci.
+- Richiede un terminale interattivo (tty), minimo 80x24 caratteri; su Windows abilita VT e UTF-8, su POSIX Raw mode + ripristino terminale in uscita. Animazioni disattivabili con `--no-anim` o `MYKEY_STUDIO_NO_ANIM=1`.
 
 ## Struttura
 
 ```
-mikav5.py              shim launcher (selettore GUI/CLI) + CLI classica con argomenti
+mikav5.py              shim launcher (selettore animato TUI/GUI/Self-test)
 mikav5_gui.py          shim GUI (mykey_studio.gui)
 src/mykey_studio/
   core.py              dump format, mappa blocchi, checksum, formato legacy MyKey
   backends.py          PCSCCBackend, LibNFCBackend, PM3Backend, FileBackend
-  cli.py               sottocomandi CLI
+  cli.py               modulo interno legacy (selftest/tearplan; non esposto come CLI)
   gui.py               GUI CustomTkinter / Tkinter
-  tui.py               TUI interattiva (terminale, menu, dialoghi, azioni)
-  launcher.py          selettore modalità e dispatch
+  tui.py               TUI animata (terminale, splash, menu, dialoghi, azioni, wizard)
+  tui_art.py           logo ASCII/ANSI, chiavetta 3D, teschio, gradiente, splash frames
+  launcher.py          selettore animato TUI/GUI/Self-test e dispatch
   __main__.py          entry point python -m mykey_studio
-tests/                 pytest (core, backends con mock, CLI, TUI/launcher)
-docs/                  protocollo, procedura dump, stato Lock ID
+tests/                 pytest (core, backends con mock, CLI interna, TUI/launcher/animazioni)
+docs/                  protocollo, procedura dump, stato Lock ID, K4U protocol
 dumps/                 locale, ignorato da git (mai committare dump/chiavi)
 ```
 
@@ -76,57 +86,15 @@ Requisiti per backend:
 | `pm3` | client Proxmark3 Iceman (`pm3` o `--pm3 <path>`, `--pm3-port COM5` / `/dev/ttyACM0`) |
 | `file` | solo dump JSON/BIN |
 
-## CLI
+## CLI classica (rimossa)
 
-Esempi:
+La vecchia CLI argparse (`--classic`, sottocomandi `dump`, `parse`, `write`, `patch-credit`, ecc.) è stata **rimossa** dall'interfaccia pubblica: tutto si fa dalla TUI animata o dalla GUI. Il modulo `mykey_studio.cli` resta solo come libreria interna (usata da self-test e tear plan della TUI).
 
-```bash
-python mikav5.py selftest
-python mikav5.py info --backend pcsc
-python mikav5.py dump --backend pcsc --blocks 0-127 --out dumps/chiave1
-python mikav5.py parse --in dumps/chiave1.json
-python mikav5.py decode-mikai --in dumps/chiave1.json
-python mikav5.py decode-mikai --in dumps/chiave1.json --json
-python mikav5.py map
-python mikav5.py map --in dumps/chiave1.json
-python mikav5.py diff --a dumps/pre.json --b dumps/post.json
-python mikav5.py checksum --in dumps/chiave1.json
-python mikav5.py encode-credit --cents 1234 --encoding low16_direct
-python mikav5.py tearplan --block 6 --value 800
-```
+## Note backend
 
-Patch credito legacy offline:
-
-```bash
-python mikav5.py patch-credit --in dumps/chiave1.json --out dumps/chiave1_patched --cents 1234
-```
-
-Scrittura:
-
-```bash
-# singolo blocco (backup automatico, verifica readback)
-python mikav5.py write --backend pcsc --block 0x21 --hex 666212DA --ref dumps/chiave1.json
-
-# patch credito legacy sul tag
-python mikav5.py patch-credit --backend pcsc --cents 1234 --yes
-
-# restore / verify da dump (default: tutti i blocchi presenti nel dump; backup completo 0-127)
-python mikav5.py restore --backend pcsc --from dumps/chiave1.json --yes
-python mikav5.py verify  --backend pcsc --against dumps/chiave1.json
-```
-
-I default di `dump`, `--backup-blocks`, `restore --blocks`, `verify --blocks` e `--read-blocks` sono `all` (0-127): un dump completo serve per lo studio del Lock ID. Si può restringere con `--blocks 0-63`, `--blocks 0x20-0x2F`, `--blocks 0,5,6`, ecc.
-
-Backend `file` (senza hardware):
-
-```bash
-python mikav5.py dump --backend file --file dumps/chiave1.json --out dumps/copia
-python mikav5.py verify --backend file --file dumps/chiave1.json --against dumps/chiave1.json --blocks 0-127
-```
-
-Backend `libnfc`: usa `srix-dump -y -u -t x4k <tmp.bin>` per leggere e `srix-restore -y -t x4k <tmp.bin>` per scrivere (write_block rilegge il dump, modifica un blocco, ripristina e verifica con `srix-dump`); con versioni meno recenti prive di `-y` ritenta automaticamente senza il flag. `srix-restore -y` scrive anche l'area OTP (blocchi 0-4): usare `restore` con `--blocks` espliciti se non si vuole toccarla.
-
-Backend `pm3`: `hf 14b info`, `hf 14b rdbl -b N`, `hf 14b wrbl -b N -d 4BYTEHEX`.
+- I default di lettura/scrittura usano tutti i blocchi 0-127 (dump completo): serve per lo studio del Lock ID e per backup/rollback completi.
+- Backend `libnfc`: usa `srix-dump -y -u -t x4k <tmp.bin>` per leggere e `srix-restore -y -t x4k <tmp.bin>` per scrivere; con versioni meno recenti prive di `-y` ritenta automaticamente senza il flag. `srix-restore -y` scrive anche l'area OTP (blocchi 0-4).
+- Backend `pm3`: `hf 14b info`, `hf 14b rdbl -b N`, `hf 14b wrbl -b N -d 4BYTEHEX`.
 
 ## Formato dump
 
@@ -167,7 +135,7 @@ L'area di testo usa `TextArea` (tk.Text + scrollbar propria) e non `CTkTextbox`:
 
 ```bash
 python -m pytest
-python mikav5.py selftest
+python mikav5.py --selftest
 ruff check src tests mikav5.py mikav5_gui.py
 ```
 

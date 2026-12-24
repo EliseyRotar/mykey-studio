@@ -1,4 +1,4 @@
-"""python -m mykey_studio -> selettore GUI / CLI (TUI) / CLI classica."""
+"""python -m mykey_studio -> selettore animato TUI / GUI / Self-test."""
 from __future__ import annotations
 
 from .launcher import main

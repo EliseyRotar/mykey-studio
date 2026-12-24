@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from . import tui_art as art
 from .backends import (
     BackendError,
     FileBackend,
@@ -59,26 +60,36 @@ BOLD = CSI + "1m"
 DIM = CSI + "2m"
 CURSOR_BLOCK = CSI + "7m"
 CURSOR_OFF = CSI + "27m"
-SEL_BG = CSI + "48;5;24m" + CSI + "38;5;255m" + BOLD
-BAR_BG = CSI + "48;5;236m"
+SEL_BG = CSI + "48;5;52m" + CSI + "38;5;231m" + BOLD
+BAR_BG = CSI + "48;5;234m"
 
 
 def fg(n: int) -> str:
     return f"{CSI}38;5;{n}m"
 
 
-C_CYAN = fg(45)
-C_CYAN2 = fg(51)
-C_BLUE = fg(75)
-C_MAG = fg(213)
+C_CYAN = fg(203)
+C_CYAN2 = fg(196)
+C_BLUE = fg(160)
+C_MAG = fg(210)
 C_PINK = fg(204)
-C_GREEN = fg(84)
-C_YEL = fg(220)
-C_ORANGE = fg(214)
-C_RED = fg(203)
-C_WHITE = fg(255)
+C_GREEN = fg(154)
+C_YEL = fg(214)
+C_ORANGE = fg(208)
+C_RED = fg(196)
+C_WHITE = fg(231)
 C_TEXT = fg(252)
-C_DIM = fg(245)
+C_DIM = fg(244)
+C_VIOLET = fg(88)
+C_GOLD = fg(214)
+C_MINT = fg(118)
+SEL_BG2 = CSI + "48;5;88m" + CSI + "38;5;231m" + BOLD
+BAR_BG2 = CSI + "48;5;52m"
+C_ACCENT = [52, 88, 124, 160, 196, 203, 231]
+
+
+def pulse_color(n: int, tick: int = 0) -> str:
+    return fg(C_ACCENT[(n + tick) % len(C_ACCENT)])
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -166,6 +177,7 @@ class Terminal:
 
     def __init__(self) -> None:
         self.active = False
+        self.animated = True
 
     def enter(self) -> None:
         enable_vt()
@@ -205,6 +217,7 @@ class FakeTerminal:
         self.height = height
         self.frames: list[str] = []
         self.active = False
+        self.animated = False
 
     def enter(self) -> None:
         self.active = True
@@ -232,6 +245,11 @@ class ScriptedKeys:
             raise EOFError("script di tasti esaurito")
         return self.keys.pop(0)
 
+    def poll_key(self, timeout: float = 0.1) -> str | None:
+        if not self.keys:
+            return None
+        return self.keys.pop(0)
+
 
 _WIN_EXT_KEYS = {
     "H": "up",
@@ -247,11 +265,10 @@ _WIN_EXT_KEYS = {
 
 
 class WindowsKeys:
-    def read_key(self) -> str:
+    def _decode(self, ch: str) -> str:
         import msvcrt
 
         while True:
-            ch = msvcrt.getwch()
             if ch in ("\x00", "\xe0"):
                 code = msvcrt.getwch()
                 return _WIN_EXT_KEYS.get(code, "unknown")
@@ -266,8 +283,25 @@ class WindowsKeys:
             if ch == "\x03":
                 raise KeyboardInterrupt
             if ch == "\x00":
+                ch = msvcrt.getwch()
                 continue
             return ch
+
+    def read_key(self) -> str:
+        import msvcrt
+
+        return self._decode(msvcrt.getwch())
+
+    def poll_key(self, timeout: float = 0.1) -> str | None:
+        import msvcrt
+
+        end = time.monotonic() + max(0.0, timeout)
+        while True:
+            if msvcrt.kbhit():
+                return self._decode(msvcrt.getwch())
+            if time.monotonic() >= end:
+                return None
+            time.sleep(0.015)
 
 
 class PosixKeys:
@@ -331,6 +365,13 @@ class PosixKeys:
         except UnicodeDecodeError:
             return ""
 
+    def poll_key(self, timeout: float = 0.1) -> str | None:
+        import select
+
+        if select.select([self._fd], [], [], max(0.0, timeout))[0]:
+            return self.read_key()
+        return None
+
 
 def make_key_reader() -> object:
     return WindowsKeys() if os.name == "nt" else PosixKeys()
@@ -385,10 +426,11 @@ class MenuItem:
     desc: str
     action: Callable[[], None]
     hotkey: str = ""
+    icon: str = "•"
 
 
 class TuiApp:
-    def __init__(self, term: object, keys: object, root: pathlib.Path | None = None) -> None:
+    def __init__(self, term: object, keys: object, root: pathlib.Path | None = None, animate: bool | None = None) -> None:
         self.term = term
         self.keys = keys
         self.root = pathlib.Path(root or os.getcwd())
@@ -406,6 +448,11 @@ class TuiApp:
         self.sel = 0
         self.running = True
         self._progress_note = ""
+        self.tick = 0
+        if animate is None:
+            disabled = os.environ.get("MYKEY_STUDIO_NO_ANIM", "").strip().lower() in ("1", "true", "yes", "on")
+            animate = bool(getattr(term, "animated", False)) and not disabled
+        self.animate = bool(animate)
         self.menu = self._build_menu()
         self.flat: list[MenuItem] = [it for _sec, items in self.menu for it in items]
 
@@ -413,38 +460,39 @@ class TuiApp:
     def _build_menu(self) -> list[tuple[str, list[MenuItem]]]:
         return [
             ("LETTURA", [
-                MenuItem("read_all", "Leggi tag (dump completo)", "Legge i 128 blocchi dal tag con il backend connesso, salva automaticamente il dump in dumps/ e mostra l'analisi.", self.action_read_full, "L"),
-                MenuItem("read_custom", "Leggi intervallo di blocchi", "Scegli quali blocchi leggere dal tag (es. 0-63 o 0-31) e salva il dump.", self.action_read_custom, "R"),
-                MenuItem("load", "Carica dump da file", "Apre un dump JSON/BIN salvato (dumps/ o altra cartella) e calcola l'analisi legacy.", self.action_load, "F"),
-                MenuItem("save", "Salva dump corrente", "Salva il dump caricato/letto in JSON + BIN nel percorso che scegli.", self.action_save, "S"),
+                MenuItem("wizard", "Avvio guidato (wizard)", "Wizard per chi inizia: connette il backend, legge il tag, esegue l'analisi e propone i passi successivi.", self.action_wizard, "Z", "★"),
+                MenuItem("read_all", "Leggi tag (tutto)", "Legge i 128 blocchi dal tag con il backend connesso, salva automaticamente il dump in dumps/ e mostra l'analisi.", self.action_read_full, "L", "◉"),
+                MenuItem("read_custom", "Leggi intervallo", "Scegli quali blocchi leggere dal tag (es. 0-63 o 0-31) e salva il dump.", self.action_read_custom, "R", "◎"),
+                MenuItem("load", "Carica dump da file", "Apre un dump JSON/BIN salvato (dumps/ o altra cartella) e calcola l'analisi legacy.", self.action_load, "F", "▤"),
+                MenuItem("save", "Salva dump corrente", "Salva il dump caricato/letto in JSON + BIN nel percorso che scegli.", self.action_save, "S", "▼"),
             ]),
             ("ANALISI", [
-                MenuItem("analysis", "Analisi legacy MyKey", "Decodifica completa: UID, Key ID, OTP, vendor, session key, credito, storico, Lock ID, verdetto.", self.action_analysis, "A"),
-                MenuItem("map", "Mappa blocchi", "Tabella dei blocchi con ruolo, confidenza e note (con annotazioni se un dump è caricato).", self.action_map, "M"),
-                MenuItem("checksum", "Checksum & verifica", "Bruteforce checksum sul dump corrente (algoritmi e posizioni candidate).", self.action_checksum, "K"),
-                MenuItem("diff", "Diff due dump", "Confronta due dump blocco per blocco (utile pre/post inserimento in macchinetta).", self.action_diff, "D"),
-                MenuItem("encode", "Codifica credito (encoding)", "Calcola i 4 byte di un credito nei vari encoding supportati e ne mostra la decodifica.", self.action_encode_credit, "E"),
+                MenuItem("analysis", "Analisi legacy MyKey", "Decodifica completa: UID, Key ID, OTP, vendor, session key, credito, storico, Lock ID, verdetto.", self.action_analysis, "A", "◈"),
+                MenuItem("map", "Mappa blocchi", "Tabella dei blocchi con ruolo, confidenza e note (con annotazioni se un dump è caricato).", self.action_map, "M", "▦"),
+                MenuItem("checksum", "Checksum & verifica", "Bruteforce checksum sul dump corrente (algoritmi e posizioni candidate).", self.action_checksum, "K", "∑"),
+                MenuItem("diff", "Diff due dump", "Confronta due dump blocco per blocco (utile pre/post inserimento in macchinetta).", self.action_diff, "D", "⇄"),
+                MenuItem("encode", "Codifica credito", "Calcola i 4 byte di un credito nei vari encoding supportati e ne mostra la decodifica.", self.action_encode_credit, "E", "✎"),
             ]),
             ("SCRITTURA", [
-                MenuItem("patch_preview", "Patch credito: calcola e anteprima", "Calcola la patch legacy (0x21/0x25, 0x23/0x27, storico, puntatore) e mostra i blocchi da scrivere.", self.action_patch_preview, "P"),
-                MenuItem("patch_apply", "Applica patch al tag", "Scrive sul tag i blocchi del piano già calcolato (backup, readback, dump post).", self.action_patch_apply, "W"),
-                MenuItem("patch_offline", "Salva dump patchato offline", "Applica il piano a una copia del dump e salva JSON+BIN senza toccare il tag.", self.action_patch_offline, "O"),
-                MenuItem("write_block", "Scrivi blocco singolo", "Legge il blocco, salva backup, scrive 4 byte hex, verifica readback e salva il post-dump.", self.action_write_block, "B"),
-                MenuItem("verify", "Verifica tag contro dump", "Confronta i blocchi del tag con un dump di riferimento e mostra le differenze.", self.action_verify, "V"),
-                MenuItem("restore", "Ripristina dump sul tag", "Riscrive sul tag i blocchi diversi da un dump (pre-backup e verifica readback).", self.action_restore, "T"),
-                MenuItem("tearplan", "Tear plan (simulazione)", "Genera il piano di tearing manuale del contatore con criterio di successo/fallimento.", self.action_tearplan, "J"),
+                MenuItem("patch_preview", "Patch credito (anteprima)", "Calcola la patch legacy (0x21/0x25, 0x23/0x27, storico, puntatore) e mostra i blocchi da scrivere.", self.action_patch_preview, "P", "✦"),
+                MenuItem("patch_apply", "Applica patch al tag", "Scrive sul tag i blocchi del piano già calcolato (backup, readback, dump post).", self.action_patch_apply, "W", "➤"),
+                MenuItem("patch_offline", "Salva patch offline", "Applica il piano a una copia del dump e salva JSON+BIN senza toccare il tag.", self.action_patch_offline, "O", "▣"),
+                MenuItem("write_block", "Scrivi blocco singolo", "Legge il blocco, salva backup, scrive 4 byte hex, verifica readback e salva il post-dump.", self.action_write_block, "B", "✚"),
+                MenuItem("verify", "Verifica tag vs dump", "Confronta i blocchi del tag con un dump di riferimento e mostra le differenze.", self.action_verify, "V", "✓"),
+                MenuItem("restore", "Ripristina dump", "Riscrive sul tag i blocchi diversi da un dump (pre-backup e verifica readback).", self.action_restore, "T", "↺"),
+                MenuItem("tearplan", "Tear plan (simulazione)", "Genera il piano di tearing manuale del contatore con criterio di successo/fallimento.", self.action_tearplan, "J", "⚡"),
             ]),
             ("BACKEND", [
-                MenuItem("connect", "Connetti / cambia backend", "PC/SC (ACR122U), libnfc (srix-dump/srix-restore), Proxmark3 (hf 14b), file di dump.", self.action_connect, "C"),
-                MenuItem("info", "Info lettore / tag", "Mostra info backend (firmware, trasporto, ATR, UID).", self.action_info, "I"),
-                MenuItem("disconnect", "Disconnetti backend", "Chiude la connessione al backend corrente.", self.action_disconnect, "N"),
+                MenuItem("connect", "Connetti / cambia", "PC/SC (ACR122U), libnfc (srix-dump/srix-restore), Proxmark3 (hf 14b), file di dump.", self.action_connect, "C", "◉"),
+                MenuItem("info", "Info lettore / tag", "Mostra info backend (firmware, trasporto, ATR, UID).", self.action_info, "I", "ⓘ"),
+                MenuItem("disconnect", "Disconnetti", "Chiude la connessione al backend corrente.", self.action_disconnect, "N", "⏻"),
             ]),
             ("SISTEMA", [
-                MenuItem("backups", "Elenca backup in dumps/", "Elenca i dump/backup presenti in dumps/ con dimensione e data.", self.action_list_backups, "U"),
-                MenuItem("selftest", "Self-test algoritmo legacy", "Esegue le verifiche sul vettore Proxmark3 e sul roundtrip patch credito.", self.action_selftest, "?"),
-                MenuItem("log", "Log completo", "Mostra tutte le righe di log della sessione.", self.action_show_log, "G"),
-                MenuItem("guide", "Guida rapida", "Scorciatoie, flusso consigliato e note di sicurezza.", self.action_guide, "H"),
-                MenuItem("exit", "Esci", "Chiude mykey-studio.", self.action_exit, "Q"),
+                MenuItem("backups", "Backup in dumps/", "Elenca i dump/backup presenti in dumps/ con dimensione e data.", self.action_list_backups, "U", "▤"),
+                MenuItem("selftest", "Self-test legacy", "Esegue le verifiche sul vettore Proxmark3 e sul roundtrip patch credito.", self.action_selftest, "?", "✓"),
+                MenuItem("log", "Log completo", "Mostra tutte le righe di log della sessione.", self.action_show_log, "G", "≡"),
+                MenuItem("guide", "Guida rapida", "Scorciatoie, flusso consigliato e note di sicurezza.", self.action_guide, "H", "?"),
+                MenuItem("exit", "Esci", "Chiude mykey-studio.", self.action_exit, "Q", "✕"),
             ]),
         ]
 
@@ -469,10 +517,11 @@ class TuiApp:
     # ---- frame helpers ----
     def _bar(self, title: str, right: str = "", color: str = C_CYAN) -> str:
         w, _ = self.term.size()
-        left = f" {title}"
+        icon = art.gradient_text("◆", art.P_CYAN, phase=self.tick, bold=True)
+        left = f" {icon} {color}{BOLD}{title}{RESET}"
         r = f"{right} "
         pad = max(1, w - vis_len(left) - vis_len(r))
-        return f"{BAR_BG}{color}{BOLD}{left}{RESET}{BAR_BG}{' ' * pad}{C_DIM}{r}{RESET}"
+        return f"{BAR_BG}{left}{' ' * pad}{C_DIM}{r}{RESET}"
 
     def _bar_hint(self, hint: str) -> str:
         w, _ = self.term.size()
@@ -483,8 +532,8 @@ class TuiApp:
         height = max(3, height)
         width = max(8, width)
         inner = width - 2
-        t = f"─ {title} "
-        top = color + "╭" + t + "─" * max(0, inner - vis_len(t)) + "╮" + RESET
+        t = f"─ ◆ {title} "
+        top = color + BOLD + "╭" + RESET + color + t + "─" * max(0, inner - vis_len(t)) + "╮" + RESET
         out = [top]
         for i in range(height - 2):
             content = lines[i] if i < len(lines) else ""
@@ -492,71 +541,137 @@ class TuiApp:
         out.append(color + "╰" + "─" * inner + "╯" + RESET)
         return out
 
-    def _header(self, w: int) -> list[str]:
-        title_left = f"  ◆ MYKEY STUDIO  {VERSION}"
-        title_right = "SRIX4K · ST25TB04K · ISO/IEC 14443-B  "
-        pad1 = max(1, w - 2 - vis_len(title_left) - vis_len(title_right))
-        row1 = f"{C_CYAN2}{BOLD}{title_left}{RESET}{' ' * pad1}{C_DIM}{title_right}{RESET}"
-        sub = "  Coges MyKey toolkit · ACR122U/PN532 · Proxmark3 · libnfc · dump / analisi / patch credito"
+    @staticmethod
+    def _border_line(w: int, tick: int, corners: tuple[str, str], glyph: str = "═", dots: str = "") -> str:
+        inner = max(1, w - 2)
+        pos = (tick * 3) % inner
+        chars: list[str] = []
+        for i in range(inner):
+            d = abs(i - pos)
+            if d <= 2:
+                col = 231
+            elif d <= 5:
+                col = 159
+            else:
+                col = C_ACCENT[(i // 4 + tick // 2) % len(C_ACCENT)]
+            chars.append(f"{fg(col)}{BOLD}{glyph}{RESET}")
+        body = "".join(chars)
+        if dots:
+            start = max(2, (inner - vis_len(dots)) // 2)
+            raw = glyph * inner
+            raw = raw[:start] + dots + raw[start + vis_len(dots):]
+            body = "".join(
+                f"{fg(231 if abs(i - pos) <= 2 else C_ACCENT[(i // 4 + tick // 2) % len(C_ACCENT)])}{BOLD}{ch}{RESET}"
+                for i, ch in enumerate(raw)
+            )
+        return f"{fg(196)}{BOLD}{corners[0]}{RESET}{body}{fg(203)}{BOLD}{corners[1]}{RESET}"
+
+    def _header(self, w: int, tick: int = 0) -> list[str]:
+        top = self._border_line(w, tick, ("╔", "╗"), "═", dots=" MYKEY STUDIO ")
+        title_plain = f"◆ MYKEY STUDIO {VERSION}"
+        grad = art.gradient_text(title_plain, art.P_CYAN, phase=tick)
+        spin = "◐◓◑◒"[tick % 4]
+        right_txt = f"{spin} SRIX4K · ST25TB04K · ISO/IEC 14443-B"
+        pad1 = max(1, w - 2 - vis_len(grad) - vis_len(right_txt) - 2)
+        row1 = f" {grad}{' ' * pad1}{C_DIM}{right_txt}{RESET} "
+        if w < 96:
+            sub = " Coges MyKey · ACR122U · Proxmark3 · libnfc · dump/analisi/patch"
+        else:
+            sub = " Coges MyKey toolkit · ACR122U/PN532 · Proxmark3 · libnfc · dump / analisi / patch credito"
         row2 = f"{C_TEXT}{sub}{RESET}"
+        bottom = self._border_line(w, tick + 2, ("╚", "╝"), "═", dots=" ▪ ▪ ▪ ")
         return [
-            f"{C_CYAN}╔{'═' * (w - 2)}╗{RESET}",
-            f"{C_CYAN}║{RESET}{fit(row1, w - 2)}{C_CYAN}║{RESET}",
-            f"{C_CYAN}║{RESET}{fit(row2, w - 2)}{C_CYAN}║{RESET}",
-            f"{C_CYAN}╚{'═' * (w - 2)}╝{RESET}",
+            top,
+            f"{fg(203)}║{RESET}{fit(row1, w - 2)}{fg(203)}║{RESET}",
+            f"{fg(203)}║{RESET}{fit(row2, w - 2)}{fg(203)}║{RESET}",
+            bottom,
         ]
 
-    def _footer(self, w: int) -> list[str]:
+    def _footer(self, w: int, tick: int = 0) -> list[str]:
+        sep = self._border_line(w, tick + 1, ("╠", "╣"), "═")
         if self.toast is not None:
             level, msg = self.toast
             color = {"error": C_RED, "warn": C_YEL, "ok": C_GREEN}.get(level, C_CYAN2)
-            line = f" {color}{BOLD}{msg}{RESET}"
+            icon = {"error": "✖", "warn": "▲", "ok": "✔"}.get(level, "◆")
+            beat = BOLD if (tick // 2) % 2 == 0 else ""
+            line = f" {color}{beat}{icon} {msg}{RESET}"
         else:
-            hints = [
-                ("↑↓", "naviga"), ("Invio", "esegui"), ("L", "leggi"), ("C", "connetti"),
-                ("A", "analisi"), ("P", "patch"), ("G", "log"), ("H", "guida"), ("Q", "esci"),
-            ]
-            line = "  " + f" {C_DIM}·{RESET} ".join(
-                f"{C_CYAN2}{BOLD}{k}{RESET} {C_TEXT}{v}{RESET}" for k, v in hints
+            if w < 96:
+                hints = [("↑↓", "naviga"), ("Invio", "esegui"), ("Z", "wizard"), ("?", "guida"), ("Q", "esci")]
+            else:
+                hints = [
+                    ("↑↓", "naviga"), ("Invio", "esegui"), ("Z", "wizard"), ("L", "leggi"),
+                    ("C", "connetti"), ("A", "analisi"), ("P", "patch"), ("G", "log"),
+                    ("H", "guida"), ("Q", "esci"),
+                ]
+            sep_dot = f"{C_DIM}·{RESET}"
+            line = " " + f" {sep_dot} ".join(
+                f"{pulse_color(i, tick)}{BOLD}{k}{RESET} {C_TEXT}{v}{RESET}" for i, (k, v) in enumerate(hints)
             )
-        return [f"{C_DIM}{'─' * w}{RESET}", fit(line, w)]
+        return [sep, fit(line, w)]
 
-    def _status_lines(self) -> list[str]:
-        backend = "— non connesso"
+    def _next_step(self) -> str:
+        if self.dump is not None:
+            an = self.analysis
+            if an and an.get("available"):
+                if an.get("lockid_active"):
+                    return "Lock ID attivo: no patch"
+                if self.plan:
+                    return "patch (W) o offline (O)"
+                if an.get("credit_ok"):
+                    return "patch (P) o salva (S)"
+            return "analisi (A) o salva (S)"
         if self.backend is not None:
-            backend = f"{self.backend_kind or self.backend.name}{(' · ' + self.backend_detail) if self.backend_detail else ''}"
+            return "leggi il tag (L)"
+        return "connetti (C) o dump (F)"
+
+    def _status_lines(self, tick: int = 0) -> list[str]:
+        spin = "◐◓◑◒"[tick % 4]
+        if self.backend is not None:
+            backend = (
+                f"{C_GREEN}{BOLD}●{RESET} {C_CYAN2}{BOLD}{self.backend_kind or self.backend.name}{RESET}"
+                f"{(' · ' + self.backend_detail) if self.backend_detail else ''} {C_DIM}{spin}{RESET}"
+            )
+        else:
+            backend = f"{C_RED}○{RESET} non connesso"
         uid = self.uid or (self.dump.uid if self.dump else "—")
         credit = "—"
         lockid = "—"
         an = self.analysis
         if an and an.get("available"):
             if an.get("credit_ok"):
-                credit = f"{C_GREEN}{an['credit_eur']}{RESET} ({an['credit_cents']} cent)"
+                credit = f"{C_GREEN}{BOLD}{an['credit_eur']}{RESET} ({an['credit_cents']} cent)"
             else:
                 credit = f"{C_RED}non decodificabile{RESET}"
             if an.get("lockid_active"):
-                lockid = f"{C_RED}{BOLD}ATTIVO{RESET}"
+                blink = (tick // 2) % 2 == 0
+                lockid = f"{C_RED}{BOLD}{'▲ LOCK ID ATTIVO ▲' if blink else '  Lock ID attivo  '}{RESET}"
             else:
-                lockid = f"{C_GREEN}non attivo{RESET}" if an.get("lockid_marker") is not None else "n.d."
+                lockid = f"{C_GREEN}✔ non attivo{RESET}" if an.get("lockid_marker") is not None else "n.d."
         elif self.dump is not None:
             credit = "n.d. (legacy non disponibile)"
         dump_txt = "—"
         if self.dump is not None:
             src = pathlib.Path(self.dump_source).name if self.dump_source else "in memoria"
-            dump_txt = f"{len(self.dump.blocks)} blocchi · {src}"
+            filled = round(10 * min(1.0, len(self.dump.blocks) / SRIX4K_BLOCKS))
+            bar = f"{C_GREEN}{'█' * filled}{C_DIM}{'░' * (10 - filled)}{RESET}"
+            dump_txt = f"{bar} {len(self.dump.blocks)} blocchi · {src}"
         patch_txt = "—"
         if self.plan:
-            patch_txt = f"pronta: {self.plan['old_credit_eur']} -> {self.plan['new_credit_eur']} (slot {self.plan['slot']})"
-        return [
+            patch_txt = f"{C_MAG}{BOLD}pronta{RESET}: {self.plan['old_credit_eur']} -> {self.plan['new_credit_eur']} (slot {self.plan['slot']})"
+        lines = [
             f"{C_DIM}Backend{RESET} : {backend}",
-            f"{C_DIM}UID    {RESET} : {C_YEL}{uid}{RESET}",
+            f"{C_DIM}UID    {RESET} : {C_YEL}{BOLD}{uid}{RESET}",
             f"{C_DIM}Dump   {RESET} : {dump_txt}",
             f"{C_DIM}Credito{RESET} : {credit}",
             f"{C_DIM}Lock ID{RESET} : {lockid}",
-            f"{C_DIM}Patch  {RESET} : {patch_txt}",
         ]
+        if self.plan:
+            lines[3] = f"{C_DIM}Credito{RESET} : {credit}  {C_DIM}·{RESET} {patch_txt}"
+        lines.append(f"{C_DIM}Prossimo{RESET}: {self._next_step()}")
+        return lines
 
-    def _menu_visual(self, inner: int, rows: int) -> list[str]:
+    def _menu_visual(self, inner: int, rows: int, tick: int = 0) -> list[str]:
         entries: list[tuple[str, str | MenuItem, int | None]] = []
         for sec, items in self.menu:
             entries.append(("sec", sec, None))
@@ -573,19 +688,25 @@ class TuiApp:
         rendered: list[str] = []
         for kind, data, idx in entries[start:start + rows]:
             if kind == "sec":
-                rendered.append(f"{C_YEL}{BOLD}▸ {str(data).upper()}{RESET}")
+                sec_txt = f"▸ {str(data).upper()}"
+                line = f"{pulse_color(2, tick)}{BOLD}{sec_txt}{RESET}"
+                dash = f"{C_DIM}{'─' * max(1, inner - vis_len(sec_txt) - 2)}{RESET}"
+                rendered.append(fit(f"{line} {dash}", inner))
                 continue
             it = data
             assert isinstance(it, MenuItem)
             hot = f"[{it.hotkey}]" if it.hotkey else ""
+            icon = it.icon or "•"
             if idx == self.sel:
-                plain = f" ❯ {it.label}"
+                arrow = "❯" if (tick // 2) % 2 == 0 else "➤"
+                plain = f" {arrow} {icon} {it.label}"
                 gap = max(1, inner - len(plain) - len(hot))
-                rendered.append(SEL_BG + fit(f"{plain}{' ' * gap}{hot}", inner) + RESET)
+                bg = SEL_BG2 if (tick // 3) % 2 == 0 else SEL_BG
+                rendered.append(bg + fit(f"{plain}{' ' * gap}{hot}", inner) + RESET)
             else:
-                plain = f"   {it.label}"
+                plain = f"   {icon} {it.label}"
                 gap = max(1, inner - len(plain) - len(hot))
-                rendered.append(f"{C_TEXT}{plain}{RESET}{' ' * gap}{C_DIM}{hot}{RESET}")
+                rendered.append(fit(f"{C_TEXT}{plain}{RESET}{' ' * gap}{C_DIM}{hot}{RESET}", inner))
         while len(rendered) < rows:
             rendered.append("")
         return rendered
@@ -594,17 +715,27 @@ class TuiApp:
         if count <= 0:
             return []
         logs = self.logs[-count:]
-        out = [f"{C_DIM}{line}{RESET}" for line in logs]
+        out: list[str] = []
+        for line in logs:
+            low = line.lower()
+            if "errore" in low or "failed" in low or "fallito" in low:
+                col = C_RED
+            elif "avviato" in low or "connesso" in low or "salvato" in low:
+                col = C_GREEN
+            else:
+                col = C_DIM
+            out.append(f"{col}{line}{RESET}")
         while len(out) < count:
             out.insert(0, "")
         return [fit(x, inner) for x in out]
 
-    def render(self) -> list[str]:
+    def render(self, tick: int | None = None) -> list[str]:
+        tick = self.tick if tick is None else int(tick)
         w, h = self.term.size()
         if w < 80 or h < 24:
             return ["Terminale troppo piccolo: servono almeno 80x24 caratteri."]
-        header = self._header(w)
-        footer = self._footer(w)
+        header = self._header(w, tick)
+        footer = self._footer(w, tick)
         body_h = h - len(header) - len(footer)
         left_w = max(38, min(56, int(w * 0.42)))
         right_w = w - left_w - 2
@@ -613,11 +744,11 @@ class TuiApp:
             right_w = w - left_w - 2
 
         item = self.flat[self.sel]
-        left_content = self._menu_visual(left_w - 4, body_h - 2)
+        left_content = self._menu_visual(left_w - 4, body_h - 2, tick)
         menu_title = f"MENU  {self.sel + 1}/{len(self.flat)}"
         left_box = self._box(menu_title, left_content, left_w, body_h, C_CYAN)
 
-        status_lines = self._status_lines()
+        status_lines = self._status_lines(tick)
         status_h = min(body_h - 8, max(5, len(status_lines) + 2))
         status_h = max(5, status_h)
         log_h = 7 if body_h >= 24 else 5
@@ -636,7 +767,7 @@ class TuiApp:
         preview.append("")
         if self.analysis and self.analysis.get("available"):
             an = self.analysis
-            preview.append(f"{C_DIM}Anteprima analisi{RESET}")
+            preview.append(f"{C_DIM}Anteprima analisi {C_DIM}{'◐◓◑◒'[tick % 4]}{RESET}")
             verdict = an.get("verdict", "")
             vcol = C_RED if an.get("lockid_active") else (C_GREEN if an.get("credit_ok") else C_YEL)
             for line in wrap_text(verdict, inner):
@@ -652,7 +783,8 @@ class TuiApp:
             preview.append(f"{C_DIM}Dump caricato: {len(self.dump.blocks)} blocchi, UID {self.dump.uid}{RESET}")
             preview.append(f"{C_DIM}Premi A per l'analisi legacy completa.{RESET}")
         else:
-            preview.append(f"{C_DIM}Nessun dump caricato. Premi C per connettere un backend o F per caricare un file.{RESET}")
+            preview.append(f"{C_YEL}Nessun dump caricato.{RESET}")
+            preview.append(f"{C_DIM}Premi C per connettere un backend, F per caricare un file o Z per l'avvio guidato.{RESET}")
         preview_box = self._box("ANTEPRIMA", preview, right_w, preview_h, C_MAG)
 
         log_content = self._log_tail(log_h - 2, right_w - 4)
@@ -660,24 +792,36 @@ class TuiApp:
 
         body: list[str] = []
         for i in range(body_h):
-            l = left_box[i] if i < len(left_box) else " " * left_w
+            left_line = left_box[i] if i < len(left_box) else " " * left_w
             if i < len(status_box):
-                r = status_box[i]
+                right_line = status_box[i]
             elif i < len(status_box) + len(preview_box):
-                r = preview_box[i - len(status_box)]
+                right_line = preview_box[i - len(status_box)]
             else:
                 j = i - len(status_box) - len(preview_box)
-                r = log_box[j] if j < len(log_box) else " " * right_w
-            body.append(l + "  " + r)
-        lines = header + body + footer
-        return lines[:h]
+                right_line = log_box[j] if j < len(log_box) else " " * right_w
+            body.append(left_line + "  " + right_line)
+        return (header + body + footer)[:h]
 
     def _draw_main(self) -> None:
-        self.term.frame(self.render())
+        self.term.frame(self.render(self.tick))
 
     # ---- input helper ----
     def _read_key(self) -> str:
         return self.keys.read_key()
+
+    def _dialog_key(self, out: list[str], h: int, bar_factory: Callable[[], str]) -> str:
+        """Legge un tasto; se le animazioni sono attive ridisegna la barra mentre attende."""
+        if not self.animate:
+            return self._read_key()
+        while True:
+            key = self._poll_key(0.09)
+            if key is not None:
+                return key
+            self.tick += 1
+            if out:
+                out[0] = bar_factory()
+            self.term.frame(out[:h])
 
     # ---- dialoghi ----
     def _report(self, title: str, lines: list[str], level: str = "info") -> None:
@@ -703,7 +847,7 @@ class TuiApp:
             out.append(self._bar_hint(info))
             out.extend([""] * max(0, h - len(out)))
             self.term.frame(out[:h])
-            key = self._read_key()
+            key = self._dialog_key(out, h, lambda: self._bar(title, f"mykey-studio {VERSION}", color))
             if key in ("esc", "enter", "q", "left"):
                 return
             if key == "up":
@@ -775,7 +919,7 @@ class TuiApp:
             out = out[:h - 1]
             out.append(self._bar_hint(" ↑↓ scegli · Invio conferma · Esc annulla · 1-9 scelta rapida"))
             self.term.frame(out[:h])
-            key = self._read_key()
+            key = self._dialog_key(out, h, lambda: self._bar(title, f"mykey-studio {VERSION}"))
             if key == "esc":
                 return None
             if key == "enter":
@@ -840,7 +984,7 @@ class TuiApp:
             out = out[:h - 1]
             out.append(self._bar_hint(" ↑↓/Tab campo · ←→/Home/End cursore · Invio conferma · Esc annulla · Backspace cancella"))
             self.term.frame(out[:h])
-            key = self._read_key()
+            key = self._dialog_key(out, h, lambda: self._bar(title, f"mykey-studio {VERSION}"))
             if key == "esc":
                 return None
             if key == "enter":
@@ -899,7 +1043,7 @@ class TuiApp:
             out = out[:h - 1]
             out.append(self._bar_hint(" ←→/Tab scegli · Invio conferma · Y sì · N/Esc annulla"))
             self.term.frame(out[:h])
-            key = self._read_key()
+            key = self._dialog_key(out, h, lambda: self._bar(title, "conferma", C_YEL))
             if key in ("left", "right", "tab", "up", "down"):
                 choice = 1 - choice
             elif key in ("y", "Y"):
@@ -981,7 +1125,7 @@ class TuiApp:
             out = out[:h - 1]
             out.append(self._bar_hint(" ↑↓ scegli · Invio apri/seleziona · Backspace su · G digita percorso · Esc annulla"))
             self.term.frame(out[:h])
-            key = self._read_key()
+            key = self._dialog_key(out, h, lambda: self._bar(title, f"mykey-studio {VERSION}"))
             if key == "esc":
                 return None
             if key == "up":
@@ -1061,8 +1205,13 @@ class TuiApp:
         i = 0
         while th.is_alive():
             w, h = self.term.size()
-            lines = [self._bar(title, f"mykey-studio {VERSION}", C_CYAN2), "", ""]
-            spin = f"{C_CYAN2}{BOLD}{spinner[i % len(spinner)]}{RESET}"
+            lines = [self._bar(title, f"mykey-studio {VERSION}", C_CYAN2), ""]
+            if w >= 86 and h >= 22:
+                art_lines = art.render_key(i, compact=True)
+                for al in art_lines:
+                    lines.append(" " * max(0, (w - vis_len(al)) // 2) + al)
+                lines.append("")
+            spin = f"{pulse_color(2, i)}{BOLD}{spinner[i % len(spinner)]}{RESET}"
             text = f"{spin}  {C_TEXT}{title}...{RESET}"
             lines.append(" " * max(0, (w - vis_len(text)) // 2) + text)
             if self._progress_note:
@@ -1070,13 +1219,21 @@ class TuiApp:
                 lines.append(" " * max(0, (w - vis_len(self._progress_note)) // 2) + note)
             else:
                 lines.append("")
-            elapsed = f"{C_DIM}{time.monotonic() - start:5.1f} s{RESET}"
-            lines.append(" " * max(0, (w - vis_len(str(time.monotonic() - start))) // 2 - 2) + elapsed)
+            bar_w = max(20, min(44, w - 30))
+            pos = (i * 2) % (bar_w + 10) - 5
+            cells: list[str] = []
+            for c in range(bar_w):
+                if 0 <= c - pos < 8:
+                    cells.append(f"{fg(231)}{BOLD}█{RESET}")
+                else:
+                    cells.append(f"{pulse_color((c // 3 + i // 3) % 6, i)}{BOLD}{'▓' if c % 2 == 0 else '▒'}{RESET}")
+            bar_line = f"{fg(196)}▸{RESET} {''.join(cells)} {fg(203)}{BOLD}{time.monotonic() - start:5.1f}s{RESET}"
+            lines.append(" " * max(0, (w - (bar_w + 8)) // 2) + bar_line)
             while len(lines) < h - 1:
                 lines.append("")
-            lines.append(self._bar_hint(" operazione in corso, attendere..."))
+            lines.append(self._bar_hint(" operazione in corso, attendere...  (animazione attiva)"))
             self.term.frame(lines[:h])
-            time.sleep(0.09)
+            time.sleep(0.08)
             i += 1
         th.join()
         self._progress_note = ""
@@ -1215,6 +1372,59 @@ class TuiApp:
         if saved:
             lines.append(saved)
         self._alert("Lettura completata", lines, "ok")
+
+    def action_wizard(self) -> None:
+        """Avvio guidato: connette, legge/carica, analizza e propone il passo successivo."""
+        if self.backend is None and self.dump is None:
+            self._alert(
+                "Avvio guidato",
+                [
+                    f"{C_CYAN2}{BOLD}Primo passo: connetti il lettore o carica un dump.{RESET}",
+                    "",
+                    " 1. Scegli il backend (ACR122U/PCSC, libnfc, Proxmark3 o file).",
+                    " 2. Inserisci la chiavetta nel lettore.",
+                    " 3. Il wizard legge il dump, lo salva in dumps/ e lancia l'analisi.",
+                    "",
+                    f"{C_DIM}Premi Invio per aprire la scelta del backend.{RESET}",
+                ],
+                "info",
+            )
+            self.action_connect()
+            if self.backend is None:
+                return
+        if self.dump is None:
+            if isinstance(self.backend, FileBackend):
+                self._set_dump(self.backend.dump, str(self.backend.path))
+            else:
+                self.action_read_full()
+            if self.dump is None:
+                return
+        self.action_analysis()
+        if self.dump is not None and self.analysis and self.analysis.get("lockid_active"):
+            self._alert(
+                "Avvio guidato — Lock ID attivo",
+                [
+                    f"{C_RED}{BOLD}Lock ID attivo: il credito non è decodificabile col formato legacy.{RESET}",
+                    "",
+                    "Sono possibili solo lettura, backup, diff e ripristino (rollback) del dump.",
+                    "La patch credito legacy è bloccata per sicurezza.",
+                ],
+                "warn",
+            )
+            return
+        idx = self._choice(
+            "Avvio guidato completato",
+            [
+                ("Patch credito: calcola anteprima", "Apri il calcolo della patch legacy sul dump corrente"),
+                ("Salva il dump", "Salva JSON + BIN nel percorso che scegli"),
+                ("Torna al menu", "Chiudi il wizard"),
+            ],
+            desc="Il dump è letto e analizzato. Scegli il prossimo passo.",
+        )
+        if idx == 0:
+            self.action_patch_preview()
+        elif idx == 1:
+            self.action_save()
 
     def action_read_full(self) -> None:
         self._do_read(list(range(SRIX4K_BLOCKS)), "0-127")
@@ -2168,19 +2378,71 @@ class TuiApp:
                     self._run_item(it)
                     return
 
+    # ---- animazioni ----
+    def _poll_key(self, timeout: float = 0.08) -> str | None:
+        poll = getattr(self.keys, "poll_key", None)
+        if poll is None:
+            return None
+        try:
+            return poll(timeout)
+        except KeyboardInterrupt:
+            raise
+        except Exception:
+            return None
+
+    def _sleep_poll(self, delay: float) -> str | None:
+        end = time.monotonic() + delay
+        while True:
+            remaining = end - time.monotonic()
+            if remaining <= 0:
+                return None
+            key = self._poll_key(min(0.04, remaining))
+            if key is not None:
+                return key
+
+    def _splash(self) -> None:
+        if not self.animate:
+            return
+        w, h = self.term.size()
+        frames = art.splash_frames(w, h)
+        for fr in frames:
+            self.term.frame(fr)
+            key = self._sleep_poll(art.SPLASH_DELAY)
+            if key is not None and key not in ("ctrl-c",):
+                return
+
+    def _wait_key_animated(self) -> str | None:
+        while self.running:
+            key = self._poll_key(0.08)
+            if key is not None:
+                return key
+            self.tick += 1
+            self._draw_main()
+        return None
+
     def run(self) -> int:
         self.term.enter()
         try:
             self.log(f"mykey-studio {VERSION} avviato")
+            self._splash()
             while self.running:
                 self._draw_main()
-                try:
-                    key = self._read_key()
-                except EOFError:
-                    break
+                if self.animate:
+                    try:
+                        key = self._wait_key_animated()
+                    except EOFError:
+                        break
+                    if key is None:
+                        break
+                else:
+                    try:
+                        key = self._read_key()
+                    except EOFError:
+                        break
                 if key == "ctrl-c":
                     break
                 self.handle_main_key(key)
+                self.tick += 1
         except KeyboardInterrupt:
             pass
         finally:
@@ -2194,12 +2456,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--version", action="version", version=f"mykey-studio {VERSION}")
     ap.add_argument("--file", default=None, help="dump JSON/BIN da caricare all'avvio")
     ap.add_argument("--check", action="store_true", help="verifica rendering TUI senza terminale interattivo")
+    ap.add_argument("--no-anim", action="store_true", help="disattiva splash e animazioni ambientali")
     args = ap.parse_args(argv)
 
     if args.check:
         term = FakeTerminal()
         keys = ScriptedKeys(["q"])
-        app = TuiApp(term, keys)
+        app = TuiApp(term, keys, animate=False)
         if args.file:
             app.load_file(args.file)
         app.run()
@@ -2213,7 +2476,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     term = Terminal()
     keys = make_key_reader()
-    app = TuiApp(term, keys)
+    app = TuiApp(term, keys, animate=False if args.no_anim else None)
     if args.file:
         app.load_file(args.file)
     try:
