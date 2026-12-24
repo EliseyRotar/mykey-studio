@@ -99,3 +99,12 @@ Fino ad allora `decode-mikai` segnala esplicitamente `LOCK ID ATTIVO` e `patch-c
   non scaricabile da guest. Dettagli e fonti verificate in `docs/research/KEYDBASEPLUS_RICERCA.md`.
 - Ambiente RE pronto: Ghidra 12.2 + JDK 25 + Node 22 + REA 7.2.0 (provider Ghidra healthy), per
   decompilare subito i binari appena disponibili via area SAT Coges, ANY.RUN autenticato o infovend.
+- RE di KeyDBasePlus 1.70 (installer ottenuto e verificato, hash = ANY.RUN; Defender pulito):
+  l'app Delphi non contiene l'algoritmo Lock ID. La cifratura del supporto (FL_CIFR nel DB, dialogo
+  TFRMENC "lettore di chiavi con crittografia attivata") e' delegata al K4U Analyzer via comandi
+  seriali "70"/"71" (TR read/write ChkS) e "72"/"73" (TR read/write *Prtz*/protetto); classi
+  `TCmdAnlTRR24bitChkSPrtz`/`TCmdAnlTRW24bitChkSPrtz`. `CogesAES.dll` (DCPcrypt) e' usata solo per
+  6 stringhe di configurazione interne (chiavi hardcoded `147258...`/`78abbc...`), non per le
+  chiavette. Dettagli e hash in `docs/research/KEYDBASEPLUS_RICERCA.md`.
+- Per il Lock ID servono quindi il firmware/software del K4U Analyzer (o catture seriali K4U durante
+  lettura/scrittura di una chiave cifrata) e i dump pre/post macchinetta.

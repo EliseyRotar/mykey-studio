@@ -152,6 +152,54 @@ nel thread; il thread coincide come data con l'upload del sample su ANY.RUN (27/
 - Canale Telegram `t.me/mikaidownload`: `mikai-x3-linux.zip` (release 3, ARM/x86/x86_64),
   `libmikai-4.0.1`, `Mikai_4.0.1/4.1.0`; nessun tool Lock ID.
 
+## Analisi statica dei binari (24/12/2026, installer ottenuto)
+
+Installer `keydbaseplus-de.exe` verificato: MD5/SHA1/SHA256 combaciano con ANY.RUN, non firmato
+(Authenticode `NotSigned`), Inno Setup ("Coges KeyDBasePlus 1.70 Database 1.47 Setup").
+Scan Windows Defender (file installer, cartella `extract\app`): nessuna minaccia.
+Non eseguito sul host. Estratto con innoextract 1.9 in `samples\keydbaseplus\extract\app`:
+tutti i file coincidono con gli MD5 dei dropped di ANY.RUN:
+
+| File | Dimensione | MD5 | SHA256 | Note |
+|---|---|---|---|---|
+| `KeyDBasePlus.exe` | 3.095.040 | `cadb2a0818405f31268b72f7bbf95c03` | `98e814fcd2f6baac82f2f66440be731e...` | Delphi x86, PE32 (linker 2.25), filever 1.7.0.225, non firmato |
+| `KeyDBasePlus.dll` | 469.504 | `95a4b84a9ecafa6ec62a7f27c80a360b` | `ade0dff4c58ee073af1b98f4ba9566cf...` | DLL risorse Delphi: bitmap COGES/INFO/LEGIC/LOCK/LOGO/MIFARE/WIZARD + PACKAGEINFO; nessun export/crypto |
+| `CogesAES.dll` | 1.064.800 | `762dfe45beb455028eb67d73328d7712` | `9fc0b7eb22feee59056bec514bde7210...` | Delphi + DCPcrypt (DCPrijndael), export `CogesAESEncrypt`/`CogesAESDecrypt`/`CogesAESVersion` ("0.35") |
+| `KeyDBasePlus.chm` | 88.650 | `4d86b33c01554e989010a00f3fcd4b36` | `65ced09cb196ab726e6e9793f0fd0688...` | manuale IT/DE (1.7): K4U Analyzer, MyKey/MyCard/CL/MIFARE/LEGIC, blacklist, password |
+| `KeyDBasePlus.upd` | 9.605 | `5caf16164d5df19db30bb7bb61d21af8` | `8d0e18c18ed2ddcba31015cf6e243e6e...` | alta entropia (7.98), non zlib/zip/lzma; aggiornamento DB cifrato/compresso |
+| `UnzDll.dll` | 117.760 | `e31dfc422fec5a0936811d9bbcec8eb2` | `decb3ca906c76a44b2417b998d7abb07...` | BCB/Delphi UnZip 1.6 |
+| `Db\KeyDBasePlus.gdb` | 983.040 | `409369ce25a6df3f9681c517eb2204d9` | `a882a08801da3ca9aa06df22d6f7d628...` | Firebird DB; contiene SQL init tabella GES e catalogo supporti |
+
+### Cosa fa KeyDBasePlus (RE Ghidra 12.2)
+
+- `CogesAES.dll` (debug info Delphi in `.debug`, unit `UCogesAESDLL`, `UCogesAESDLLMngr`,
+  `UCogesAESDLLFnc`; sorgente originale `C:\Prg\DxLib\DCPcrypt2\CogesAES\Src\CogesAES.dpr`):
+  export `DLLCogesAESEncrypt(InKey, InOutData, InMode, InIV)` / `DLLCogesAESDecrypt(...)`:
+  `InKey`, `InOutData`, `InIV` sono stringhe hex; `InMode` = 1/2 (ECB/CBC); AES-128 (DCPrijndael)
+  con padding e conversione hex; `CogesAESVersion` copia "0.35".
+- Unico uso di CogesAES in `KeyDBasePlus.exe` (4 call site, thunk 0x5727c8/0x5727d0, IAT 0x5eba30/34):
+  funzioni 0x57f584/0x57f794/0x57f9b0/0x57fbe8, protezione di 6 stringhe di configurazione
+  (array a offset +4 e +0xc4) con chiavi hardcoded `147258369abccba4545777788a5a532f` e
+  `78abbcffe553427ffca312d5d5a34213` (usata via 0x572bc8 con `00000000000000000000000000000000`+valore
+  a offset +0x19c per derivare l'IV). Non e' cifratura delle chiavette.
+- Protocollo K4U Analyzer (seriale, CPortLib): classi `TCmdAnlTRR24bitChkS` / `TCmdAnlTRW24bitChkS`
+  (opcode ASCII "70"/"71"), `TCmdAnlTRR24bitChkSPrtz` / `TCmdAnlTRW24bitChkSPrtz` ("72"/"73"),
+  `TCmdAnlCLR24bit_ChkS_CrptH` / `TCmdAnlCLW24bit_ChkS_Crpt`, `TCmdAnlCLR32bit/CLW32bit`,
+  `TCmdAnlMLRawWNByte/MLRawRNByte`, `TCmdAnlPassword`, `TCmdAnlStato`, ecc.
+  Le funzioni 0x573bd0/0x573eb0/0x575290/0x5757d8 leggono/scrivono i campi del supporto creando
+  questi oggetti comando e inviandoli al K4U; l'app non implementa cifratura/checksum delle chiavette.
+- Form `TFRMENC` (dialog di conferma): "L'aggiornamento della chiave potrebbe comportare la sua
+  cifratura. Questo succede quando sul K4U Analyzer e' installato un lettore di chiavi con
+  crittografia attivata. Procedere?"; DB `SPT.FL_CIFR` = 'Y'/'N' (supporto cifrato) usato per
+  filtrare ("Nur verschlüsselte / Nur nicht verschlüsselte").
+- DB Firebird: `Db\KeyDBasePlus.gdb` contiene il batch di init della tabella GES:
+  `insert into GES values(0,'BBBA9F6D6E68806F','Password K4U Analyzer',1)` e 10+200 codici
+  operatore (hash 8 byte); campi `FL_CIFR`, `FL_CAUZ`, `FL_BONUS`, `TAG`, `LOC`, `SYSUSR`, ecc.
+- **Conclusione RE**: in KeyDBasePlus non c'e' l'algoritmo Lock ID. La "cifratura" del supporto
+  (marker block 5 = 0x7F) e' eseguita dal K4U Analyzer ("lettore di chiavi con crittografia
+  attivata") su comando "72"/"73" (`*Prtz` = protetto); l'app gestisce solo UI, DB e protocollo
+  verso il K4U. L'AES interno serve solo a proteggere 6 valori di configurazione dell'app.
+
 ## Conclusione
 
 Al 24/12/2026 non esiste una copia pubblica scaricabile di KeyDBasePlus (ne' 1.70 ne' altre
