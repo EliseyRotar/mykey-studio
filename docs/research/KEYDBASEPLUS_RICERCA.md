@@ -117,6 +117,9 @@ riferimenti pubblici per ricerche su altri sandbox/mirror.
   `native_decompiler`, `java 25.0.5.1` tutti `healthy`).
 - Limite REA su Windows (Ghidra P0): ammette solo target PE (x86/x86-64/ARM/ARM64) e raw 6502;
   gli ELF (es. `mikai.AppImage`) vanno analizzati con `analyzeHeadless.bat` diretto oppure in WSL2/Linux.
+- Test end-to-end riuscito: `rea analyze C:\Windows\System32\whoami.exe --provider ghidra --json`
+  -> PE x86_64, image base `0x140000000`, 9 segmenti, 341 procedure, 308 stringhe, evidence
+  `ev_a9c67f32979cca49a2a8ed7bbd3d9b420549a81c0e0eaa75de1e5e43565cfbb6`.
 - Per il sample ANY.RUN appena disponibile: copiare in `samples\`, hash SHA256/MD5, scansione
   Windows Defender (`Start-MpScan`), `strings`, `rea analyze ... --provider ghidra --json`,
   poi decompilare `CogesAES.dll`/`KeyDBasePlus.dll` cercando AES, XOR con `sk` legacy, blocchi
