@@ -86,3 +86,16 @@ L'utente dispone solo di chiavi vecchie bloccate; il lettore ACR122U attuale e' 
 7. Se disponibile un secondo lettore o Proxmark3, dump incrociati per escludere errori di lettura.
 
 Fino ad allora `decode-mikai` segnala esplicitamente `LOCK ID ATTIVO` e `patch-credit` si rifiuta di operare su dump con credito legacy non valido.
+
+## Conferma dal sorgente Mikai e ricerca KeyDBasePlus (dic 2026)
+
+- Sorgente `libmikai-4.1.0` (`Johnnhrjejr/mikai`, `src/mykey/mykey.c` righe 138-154): `MyKeyCheckLockID()`
+  ritorna vero se `block 5` ha il byte `0x7F` e il checksum del blocco `0x21` decifrato con la chiave
+  legacy non e' valido. Coincide con `lockid_marker`/`lockid_active` di `core.py` (test su
+  `ZAVIDOS_LOCKID_10C`). `Mikai_4.1.0-X86_64` (AppImage) e `mikai-x3` non contengono decodifica Lock ID.
+- KeyDBasePlus (Coges): non esiste copia pubblica scaricabile; l'unico campione reale e' il task
+  ANY.RUN `873d4dfc-b8b8-4595-845b-ae08d6f6c469` (installer `keydbaseplus-de.exe` SHA256
+  `f4644f0c...`, `KeyDBasePlus.exe`, `KeyDBasePlus.dll`, `CogesAES.dll`, `Db\KeyDBasePlus.gdb`),
+  non scaricabile da guest. Dettagli e fonti verificate in `docs/research/KEYDBASEPLUS_RICERCA.md`.
+- Ambiente RE pronto: Ghidra 12.2 + JDK 25 + Node 22 + REA 7.2.0 (provider Ghidra healthy), per
+  decompilare subito i binari appena disponibili via area SAT Coges, ANY.RUN autenticato o infovend.

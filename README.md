@@ -179,6 +179,8 @@ Il formato con Lock ID attivo (`block 5` low byte `0x7F`, CRC credito legacy non
 
 Ricerca Inforge completa (135 thread, 3241 post, analisi dei dump reali Zavidos/brandlee): `docs/research/INFORGE_RICERCHE.md`, corpus in `docs/research/inforge/`.
 
+Ricerca KeyDBasePlus (Coges): nessuna copia pubblica scaricabile; unico esemplare reale nel task ANY.RUN `873d4dfc-b8b8-4595-845b-ae08d6f6c469` (hash e dettagli in `docs/research/KEYDBASEPLUS_RICERCA.md`). Ghidra 12.2, JDK 25, Node 22 e REA sono installati e il provider Ghidra e' healthy.
+
 ## Licenza
 
 MIT - vedi [LICENSE](LICENSE).
