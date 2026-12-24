@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from real_vectors import BRANDLEE_LEGACY_5A, ZAVIDOS_LEGACY_VIRGIN, ZAVIDOS_LOCKID_10C
 
 from mykey_studio import core
 from mykey_studio.core import (
@@ -19,6 +20,63 @@ from mykey_studio.core import (
     run_selftest,
     save_dump,
 )
+
+
+def _real_dump(hex_blob: str, uid: str) -> Dump:
+    raw = bytes.fromhex(hex_blob)
+    assert len(raw) == SRIX4K_BLOCKS * BLOCK_SIZE
+    return Dump(uid=uid, chip="ST25TB04K", blocks={i: raw[i * 4:(i + 1) * 4].hex().upper() for i in range(SRIX4K_BLOCKS)})
+
+
+def test_real_legacy_dump_brandlee():
+    d = _real_dump(BRANDLEE_LEGACY_5A, "D00200334A0E0C72")
+    an = mikai_analyze(d)
+    assert an["available"] and an["credit_ok"] and an["credit_cents"] == 100
+    assert an["prev_cents"] == 0
+    assert an["credit_source"] == "0x21" and an["credit_mismatch"] is False
+    assert an["session_key"] == "0xC3EFA754"
+    assert an["otp"] == "0x004006BD"
+    assert an["vendor"] == "0x11537981"
+    assert an["vendor_mirror_ok"] is True
+    assert an["keyid"] == "0x745467" and an["keyid_ok"] is True
+    assert an["tx_pointer"] == 5
+    tx = {t["slot"]: t for t in an["transactions"]}
+    assert tx[5]["credit_cents"] == 100 and tx[5]["current"] is True
+    assert tx[5]["day"] == 3 and tx[5]["month"] == 3 and tx[5]["year"] == 2020
+    assert an["block_checks"] == {"ok": 49, "total": 49}
+    assert an["lockid_marker"] is False and an["lockid_active"] is False
+
+
+def test_real_legacy_virgin_dump_zavidos():
+    d = _real_dump(ZAVIDOS_LEGACY_VIRGIN, "D0021F66C91E2A9F")
+    an = mikai_analyze(d)
+    assert an["available"] and an["credit_ok"] and an["credit_cents"] == 0
+    assert an["vendor"] == "0xFEDC0123" and an["vendor_reset"] is True
+    assert an["vendor_mirror_ok"] is True
+    assert an["otp"] == "0x00000001"
+    assert an["keyid"] == "0x288621" and an["keyid_ok"] is True
+    assert an["block_checks"] == {"ok": 48, "total": 48}
+    assert an["lockid_marker"] is False and an["lockid_active"] is False
+
+
+def test_real_lockid_dump_zavidos():
+    d = _real_dump(ZAVIDOS_LOCKID_10C, "D0021F66C91E2A9F")
+    an = mikai_analyze(d)
+    assert an["available"] and an["lockid_marker"] is True and an["lockid_active"] is True
+    assert an["credit_ok"] is False and an["credit_cents"] is None
+    assert an["vendor_mirror_ok"] is False
+    assert an["tx_pointer"] == 1
+    tx = {t["slot"]: t for t in an["transactions"]}
+    assert tx[1]["credit_cents"] == 10 and tx[1]["current"] is True
+    assert tx[1]["day"] == 25 and tx[1]["month"] == 2 and tx[1]["year"] == 2020
+    assert an["block_checks"]["total"] == 65 and an["block_checks"]["ok"] <= 2
+    with pytest.raises(ValueError):
+        mikai_plan_credit(d, 100)
+
+
+def test_vendor_mirror_selftest_dump():
+    an = mikai_analyze(build_selftest_dump())
+    assert an["vendor_mirror_ok"] is True
 
 
 def test_selftest_passes():

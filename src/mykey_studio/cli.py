@@ -164,7 +164,10 @@ def cmd_parse(args: argparse.Namespace) -> int:
     if an.get("available"):
         print("FORMATO LEGACY MIKAI:")
         print(f"  uid={an['uid_int']} source={an['uid_source']} keyid={an.get('keyid')} keyid_ok={an.get('keyid_ok')}")
-        print(f"  otp={an['otp']} vendor={an['vendor']} vendor_reset={an['vendor_reset']}")
+        print(
+            f"  otp={an['otp']} vendor={an['vendor']} vendor_reset={an['vendor_reset']} "
+            f"vendor_mirror_ok={an.get('vendor_mirror_ok')}"
+        )
         print(f"  session_key={an['session_key']}")
         if an["credit_ok"]:
             print(
@@ -537,7 +540,10 @@ def cmd_decode_mikai(args: argparse.Namespace) -> int:
         return 2
     print(f"UID usato: {an['uid_int']} ({an['uid_source']})")
     print(f"KEY ID: {an.get('keyid')} keyid_ok={an.get('keyid_ok')}")
-    print(f"OTP: {an['otp']}  vendor: {an['vendor']}  vendor_reset={an['vendor_reset']}")
+    print(
+        f"OTP: {an['otp']}  vendor: {an['vendor']}  vendor_reset={an['vendor_reset']}  "
+        f"vendor_mirror_ok={an.get('vendor_mirror_ok')}"
+    )
     print(f"SESSION KEY: {an['session_key']}")
     print(
         f"Block 0x21: raw={an['credit_0x21']['raw']} dec={an['credit_0x21']['decoded']} "

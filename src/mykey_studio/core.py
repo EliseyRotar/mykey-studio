@@ -15,7 +15,7 @@ import struct
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-VERSION = "6.2.0"
+VERSION = "6.3.0"
 BLOCK_SIZE = 4
 SRIX4K_BLOCKS = 128  # 512 byte
 SRIX4K_UID_LEN = 8
@@ -774,6 +774,19 @@ def mikai_analyze(d: Dump) -> dict:
     vendor = (((dec18 & 0xFFFF) << 16) | (dec19 & 0xFFFF)) & 0xFFFFFFFF
     vendor_plus = (vendor + 1) & 0xFFFFFFFF
     vendor_reset = vendor == MIKAI_VENDOR_RESET
+    vendor_mirror_ok: bool | None = None
+    if 0x1C in d.blocks and 0x1D in d.blocks:
+        # 0x1C/0x1D sono copie di 0x18/0x19 con CRC ricalcolato per il proprio block number
+        b1c = _mikai_word(d, 0x1C)
+        b1d = _mikai_word(d, 0x1D)
+        dec1c = encode_decode_block_mikai(b1c)
+        dec1d = encode_decode_block_mikai(b1d)
+        vendor_mirror_ok = bool(
+            mikai_crc_ok(dec18, 0x18) and mikai_crc_ok(dec19, 0x19)
+            and mikai_crc_ok(dec1c, 0x1C) and mikai_crc_ok(dec1d, 0x1D)
+            and (dec18 & 0xFFFFFF) == (dec1c & 0xFFFFFF)
+            and (dec19 & 0xFFFFFF) == (dec1d & 0xFFFFFF)
+        )
 
     raw21 = _mikai_word(d, 0x21)
     raw25 = _mikai_word(d, 0x25) if 0x25 in d.blocks else None
@@ -904,6 +917,7 @@ def mikai_analyze(d: Dump) -> dict:
         "block19_decoded": f"0x{dec19:08X}",
         "vendor": f"0x{vendor:08X}",
         "vendor_reset": vendor_reset,
+        "vendor_mirror_ok": vendor_mirror_ok,
         "session_key": f"0x{best['sk']:08X}",
         "uid_candidates": tried,
         "credit_ok": credit_ok,

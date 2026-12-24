@@ -8,6 +8,7 @@ Formato legacy MyKey (SRIX4K/ST25TB04K), ricostruito da `parsemykey.c` (Proxmark
 - checksum blocco: `(0xFF - blockno - somma_nibble_low24) << 24 | word & 0xFFFFFF`;
 - `otp = (~bswap32(block6) + 1) & 0xFFFFFFFF`;
 - `vendor = ((decode(0x18) & 0xFFFF) << 16) | (decode(0x19) & 0xFFFF)`;
+- `0x1C/0x1D` = copia di `0x18/0x19` con lo stesso low24 decodificato e CRC ricalcolato per il proprio block number (`vendor_mirror_ok`);
 - `sk = (uid_low32 * (vendor + 1) * otp) & 0xFFFFFFFF`;
 - credito `0x21/0x25`: `decode(raw ^ sk)`, credito nei 16 bit bassi, CRC sul blocco decodificato;
 - credito precedente `0x23/0x27`: `decode(raw)` senza XOR;
@@ -47,6 +48,20 @@ Fonti: utenti anonimi del forum, dichiarazioni non verificate e senza dump/codic
 - diversi utenti dichiarano di avere chiavette vergini o dump funzionanti (Beckdeck, Antonio1988, mrpoppy) ma nessun dump pubblico e' stato allegato al thread; contatti solo via Telegram/privati;
 - jaco-inforge chiede la formula dei "checksum" per 0x18, 0x19, 0x1C, 0x1D: il formato legacy noto usa vendor in 0x18/0x19 con scramble+CRC standard (nessun checksum separato), 0x1C/0x1D non compaiono in parsemykey.c/libmikai; il ruolo di 0x1C/0x1D resta da verificare su dump reali;
 - l'errore di segmentazione riportato con Mikai riguarda `libnfc.driver.acr122_usb` (lettore/tag in movimento), non il formato MyKey.
+
+## Dati reali Lock ID (Zavidos, feb 2020) e verifica legacy
+
+Dallo scraping Inforge (dettagli in `docs/research/INFORGE_RICERCHE.md`, corpus in `docs/research/inforge/`):
+
+- brandlee (thread 585016): 9 dump legacy consecutivi con crediti noti + output Mikai 1.0. La nostra implementazione combacia su session key, OTP, vendor, credito, credito precedente, storico, puntatore e block checks (test in `tests/test_core.py` con vettori embedded in `tests/real_vectors.py`).
+- Zavidos (thread 587360): due ST25TB04K (UID `D0021F66C91E2A9F` e `D0021F66C921F1DD`) con dump vergine + 9 ricariche note (A: 0,10,20,40,60,65,20,70,20,25 cent; B: 0,10 cent).
+  - Vergine = legacy perfetto (credito 0, 48/48 checksum, keyid ok, vendor reset `0xFEDC0123`, marker assente).
+  - Prima inserzione: `block 5` `FEFFFFFF` -> `FEFFFF7F`; scrittura di `0x0A-0x0E`, `0x3F-0x56`, `0x6E-0x79`, `0x7C-0x7F` (0x7A/0x7B restano FF); riscrittura cifrata di `0x10-0x17`, `0x20-0x27`, `0x18-0x1F`.
+  - Ogni ricarica: cala `block 6` (OTP), si ri-cifrano `0x10-0x17` e `0x20-0x27`, cambiano solo `0x6E,0x6F,0x72,0x73` (16 byte, ipotesi MAC/firma). Il resto e' statico.
+  - Storico `0x34-0x3B` e puntatore `0x3C` restano in chiaro nel formato legacy (crediti delle ricariche leggibili), anche se `0x21/0x25` non si decodificano.
+  - La session key legacy si calcola ancora ma `raw21 ^ raw25` non corrisponde al diff dei plaintext legacy: non e' "legacy con un'altra sk", la cifratura del record e' diversa.
+  - `0x1C/0x1D` sono copie di `0x18/0x19` con CRC ricalcolato per il proprio block number (`vendor_mirror_ok` in `mikai_analyze`).
+- Altri dump Lock ID: `keydump2.bin` (Zavidos), `Dump2.bin` e `dumb 99-99...` (Dariobros, 2024/25, con `0x28-0x2B` popolati).
 
 ## Perche' e' bloccato
 

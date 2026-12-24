@@ -177,6 +177,8 @@ I test hardware-free coprono: vettore Proxmark3 completo, patch credito, mappa b
 
 Il formato con Lock ID attivo (`block 5` low byte `0x7F`, CRC credito legacy non valido) non è ancora decodificato: vedi `docs/LOCK_ID_STATO.md`. Senza dump di chiavi nuove/pre-post macchinetta lo studio non può proseguire. Dalle fonti pubbliche (thread Inforge ott-nov 2026) risulta pero' che il ripristino integrale di un dump Lock ID valido (rollback del credito) viene usato con successo finche' il distributore non blocca l'UID.
 
+Ricerca Inforge completa (135 thread, 3241 post, analisi dei dump reali Zavidos/brandlee): `docs/research/INFORGE_RICERCHE.md`, corpus in `docs/research/inforge/`.
+
 ## Licenza
 
 MIT - vedi [LICENSE](LICENSE).
