@@ -111,3 +111,29 @@ Fino ad allora `decode-mikai` segnala esplicitamente `LOCK ID ATTIVO` e `patch-c
 - Protocollo K4U ricavato da KeyDBasePlus (opcode `00`/`02`/`05`/`06`/`07`/`30-33`/`62`/`67`/
   `68-73`/`78-81`, comandi `TCmdAnlTRR/TRW24bitChkS` e `*Prtz`): vedi `docs/K4U_PROTOCOL.md`.
   Il comando candidato per la parte protetta/Lock ID e' `72`/`73` (`TRR/TRW24bitChkSPrtz`).
+
+## Dove risiede Lock ID e nuovi campioni (dic 2026)
+
+- Coges (comunicato 2019, testo archiviato in `docs/research/KEYDBASEPLUS_RICERCA.md` e
+  `C:\Users\eli6-admin\AppData\Local\Temp\opencode\kdb\hw_research\lockid_coges.txt`): con Lock ID
+  "tutte le informazioni presenti sulla chiave MyKey subiscono un nuovo processo di cifratura".
+  Attivabile su Engine (2 MB), Unica ed E.C.S. Air con qualsiasi lettore MyKey; sui sistemi piu'
+  vecchi con il nuovo lettore **Key 3**, che "gestisce autonomamente la nuova funzione di cifratura".
+  Quindi l'algoritmo sta nel firmware del lettore Key 3 e/o della centralina (Engine/Unica/ECS Air),
+  non in KeyDBasePlus (delega al K4U con opcode `72`/`73`).
+- Lettore Key 3: nessun datasheet, firmware o foto PCB pubblico. Dal manuale Unica 1.2 (2014,
+  "Lector Key"): 55x55x55 mm, 50 g, IP65, flat 16 vie J20, cablaggio 346778 (Key) / 346776 (Card).
+  Firmware Unica via USB: `06001vvv.cfu`; nessun `.cfu` pubblico trovato (ne' Engine ne' Unica).
+- Dump Lock ID parziale nuovo (Inforge 621674, derek93, feb-mar 2025): UID `D0021F68B5D19227`,
+  credito reale 0,30 EUR (MyKey 2.0.1 legge 99,99), `block 5 = FF FF FF 7F`, `block 6 = 31 FF FF FF`.
+  Visibili solo i blocchi `0x00-0x2F` (trascrizione in
+  `kdb\final_lockid\derek93_lockid_blocks_00_2F_partial.txt`). In questo campione
+  `0x18/0x19 = 2B DF 5B 69 / F3 E4 FF A6` e `0x1C/0x1D = A5 83 CA C0 / 37 55 57 CD`:
+  **0x1C/0x1D non sono copia di 0x18/0x19** (a differenza dei dump Zavidos).
+- Inforge 624835 (ott-nov 2026): `jaco-inforge` offre dump pre/post tearing e vendor (contatto
+  privato/TG); nessun dump pubblico. Inforge 619329: `1.bin` 512 byte NON e' Lock ID
+  (`block 5 = FE FF FF FF`, checksum legacy 47/49). Thread 624166 richiesta firmware Coges: chiuso
+  senza risposte.
+- Canali per ottenere firmware/dump: area SAT Coges; infovend.ru file 808 (login); contatto con
+  `derek93`/`jaco-inforge` su Inforge; dump hardware di un K4U Analyzer (MCU Flash U6, J9 Modu2
+  10 vie / FlashManager / Softkey) o di un lettore Key 3 / centralina Engine.
