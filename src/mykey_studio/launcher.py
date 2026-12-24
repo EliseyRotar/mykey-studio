@@ -5,7 +5,7 @@ import os
 import sys
 
 from . import tui_art as art
-from .core import VERSION
+from .core import BRAND, VERSION
 from .tui import (
     BAR_BG,
     BOLD,
@@ -39,7 +39,7 @@ def _banner_lines(w: int, tick: int = 0, compact: bool = False) -> list[str]:
     inner = inner_w - 2
     title = f"◆  M Y K E Y   S T U D I O  {VERSION}  ◆"
     sub = "Coges MyKey · SRIX4K / ST25TB04K · ISO/IEC 14443-B"
-    sub2 = "TUI animata · GUI · dump · analisi · patch credito"
+    sub2 = f"TUI animata · GUI · dump · analisi · patch credito · {BRAND}"
     top = art.gradient_text("╔" + "═" * inner + "╗", art.P_CYAN, phase=tick)
     bot = art.gradient_text("╚" + "═" * inner + "╝", art.P_CYAN, phase=tick + 2)
     grad_title = art.gradient_text(title, art.P_CYAN, phase=tick)
@@ -94,15 +94,15 @@ def render_launcher(sel: int, width: int, height: int, tick: int = 0) -> list[st
     while len(out) < max(1, h - 2):
         out.append("")
     out = out[:max(1, h - 2)]
-    bar1 = f"{BAR_BG}{C_CYAN2}{BOLD} ◉ mykey-studio {VERSION}{RESET}{BAR_BG}{C_DIM}  ↑↓ scegli · Invio conferma · 1-4 scelta rapida · Q esci{RESET}"
-    bar2 = f"{BAR_BG}{C_DIM} github.com/EliseyRotar/mykey-studio · TUI animata con splash, logo e wizard{RESET}"
+    bar1 = f"{BAR_BG}{C_CYAN2}{BOLD} ◉ mykey-studio {VERSION} · {BRAND}{RESET}{BAR_BG}{C_DIM}  ↑↓ scegli · Invio conferma · 1-4 scelta rapida · Q esci{RESET}"
+    bar2 = f"{BAR_BG}{C_DIM} github.com/EliseyRotar/mykey-studio · TUI animata con splash, logo e wizard · {BRAND}{RESET}"
     out.append(fit(bar1, w))
     out.append(fit(bar2, w))
     return [fit(line, w) for line in out[:h]]
 
 
 def _plain_help() -> int:
-    print(f"mykey-studio {VERSION} - SRIX4K/ST25TB04K Coges MyKey toolkit")
+    print(f"mykey-studio {VERSION} · {BRAND} - SRIX4K/ST25TB04K Coges MyKey toolkit")
     print()
     print("Uso:")
     print("  python mikav5.py                 selettore animato TUI / GUI / Self-test")
@@ -232,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
         if first in ("-h", "--help", "help"):
             return _plain_help()
         if first in ("--version", "-V"):
-            print(f"mykey-studio {VERSION}")
+            print(f"mykey-studio {VERSION} · {BRAND}")
             return 0
         print(f"mykey-studio: opzione o comando non riconosciuto: {first}")
         print("La CLI classica è stata rimossa: usa --tui (TUI animata) oppure --gui.")

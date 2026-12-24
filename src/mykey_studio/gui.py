@@ -25,7 +25,7 @@ except Exception:  # pragma: no cover - fallback senza CustomTkinter
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from mykey_studio import VERSION
+from mykey_studio import BRAND, VERSION
 from mykey_studio.backends import (
     BackendError,
     FileBackend,
@@ -215,7 +215,7 @@ def parse_date_text(text: str) -> dt.date:
 class Mikav5GUI:
     def __init__(self, root: tk.Tk, initial_file: str | None = None):
         self.root = root
-        self.root.title(f"mykey-studio {VERSION} - MyKey Coges / ACR122U")
+        self.root.title(f"mykey-studio {VERSION} · {BRAND} - MyKey Coges / ACR122U")
         self.root.geometry("1320x880")
         self.w = Widgets(root)
         self.initial_file = initial_file
@@ -316,6 +316,7 @@ class Mikav5GUI:
         bott = w.frame(self.root)
         bott.pack(fill="x", padx=8, pady=(0, 8))
         w.label(bott, "", textvariable=self.status_var).pack(side="left", padx=4)
+        w.label(bott, f"mykey-studio {VERSION} · {BRAND}").pack(side="right", padx=4)
 
     def _build_credit_tab(self, parent: tk.Misc) -> None:
         w = self.w
@@ -873,7 +874,7 @@ class Mikav5GUI:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="mikav5_gui", description="mykey-studio GUI")
-    ap.add_argument("--version", action="version", version=f"mykey-studio {VERSION}")
+    ap.add_argument("--version", action="version", version=f"mykey-studio {VERSION} · {BRAND}")
     ap.add_argument("--file", default=None, help="dump JSON/BIN da caricare all'avvio")
     ap.add_argument("--selftest", action="store_true", help="esegue selftest algoritmo legacy")
     ap.add_argument("--check", action="store_true", help="verifica costruzione UI ed esce")
@@ -896,7 +897,7 @@ def main(argv: list[str] | None = None) -> int:
     Mikav5GUI(root, initial_file=args.file)
     if args.check:
         root.update_idletasks()
-        print(f"GUI OK ({'customtkinter' if HAVE_CTK else 'tkinter'}), VERSION={VERSION}")
+        print(f"GUI OK ({'customtkinter' if HAVE_CTK else 'tkinter'}), VERSION={VERSION}, {BRAND}")
         root.destroy()
         return 0
     root.mainloop()

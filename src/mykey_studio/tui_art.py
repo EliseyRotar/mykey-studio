@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import re
 
+from .core import BRAND
+
 CSI = "\x1b["
 RESET = CSI + "0m"
 BOLD = CSI + "1m"
@@ -362,6 +364,7 @@ def splash_frames(width: int, height: int) -> list[list[str]]:
             content.extend(art)
             content.append("")
             content.append(gradient_text("M Y K E Y   S T U D I O", P_CYAN, phase=step))
+            content.append(gradient_text(BRAND, P_WHITE, phase=step))
             content.append(gradient_text("avvio in corso" + "." * (step + 1), P_MAGENTA, phase=step, bold=False))
         elif step <= 8:
             art = render_key(step, compact=compact)
@@ -371,7 +374,7 @@ def splash_frames(width: int, height: int) -> list[list[str]]:
                 content.extend(big_title_ansi("MYKEY STUDIO", tick=step, colors=P_CYAN, shine=(step * 7) % 68))
             else:
                 content.append(gradient_text("M Y K E Y   S T U D I O", P_CYAN, phase=step))
-            content.append(gradient_text("Coges MyKey toolkit · SRIX4K / ST25TB04K", P_BLUE, phase=step, bold=False))
+            content.append(gradient_text(f"Coges MyKey toolkit · SRIX4K / ST25TB04K · {BRAND}", P_BLUE, phase=step, bold=False))
         elif step <= 11:
             art = render_skull(step, compact=compact)
             if step in (9, 11):
@@ -379,18 +382,19 @@ def splash_frames(width: int, height: int) -> list[list[str]]:
             content.extend(art)
             content.append("")
             content.append(gradient_text("M Y K E Y   S T U D I O", P_MAGENTA, phase=step))
-            content.append(gradient_text("ISO/IEC 14443-B · dump · analisi · patch", P_CYAN, phase=step, bold=False))
+            content.append(gradient_text(f"ISO/IEC 14443-B · dump · analisi · patch · {BRAND}", P_CYAN, phase=step, bold=False))
         else:
             if w >= 96 and not compact:
                 content.append("")
                 content.extend(big_title_ansi("MYKEY STUDIO", tick=step, colors=P_CYAN, shine=(step * 5) % 70))
                 content.append("")
-                sub = gradient_text("Coges MyKey toolkit · SRIX4K / ST25TB04K · ISO/IEC 14443-B", P_BLUE, phase=step, bold=False)
+                sub = gradient_text(f"Coges MyKey toolkit · SRIX4K / ST25TB04K · ISO/IEC 14443-B · {BRAND}", P_BLUE, phase=step, bold=False)
                 content.append(sub)
             else:
                 content.extend(render_key(step, compact=True))
                 content.append("")
                 content.append(gradient_text("M Y K E Y   S T U D I O", P_CYAN, phase=step))
+                content.append(gradient_text(BRAND, P_WHITE, phase=step))
                 content.append(gradient_text("SRIX4K / ST25TB04K · ISO/IEC 14443-B", P_BLUE, phase=step, bold=False))
             content.append("")
             pct_idx = min(4, (step - 12))
@@ -412,7 +416,7 @@ def splash_frames(width: int, height: int) -> list[list[str]]:
         if len(content) < max_inner:
             pad_top = (max_inner - len(content)) // 2
             content = [""] * pad_top + content + [""] * (max_inner - len(content) - pad_top)
-        box = frame_box(content, bw, bh, tick=step, border_colors=P_CYAN, title="MYKEY STUDIO")
+        box = frame_box(content, bw, bh, tick=step, border_colors=P_CYAN, title=f"MYKEY STUDIO · {BRAND}")
         top_pad = max(0, (h - len(box)) // 2)
         left_pad = max(0, (w - bw) // 2)
         screen: list[str] = []
@@ -441,8 +445,8 @@ def launcher_header(tick: int = 0, width: int = 80, compact: bool | None = None)
         right.extend(big_title_ansi("MYKEY STUDIO", tick=tick, colors=P_CYAN, shine=(tick * 6) % 68))
     else:
         right.append(gradient_text("M Y K E Y   S T U D I O", P_CYAN, phase=tick))
-    right.append(gradient_text("Coges MyKey toolkit · SRIX4K / ST25TB04K · ISO/IEC 14443-B", P_BLUE, phase=tick, bold=False))
-    right.append(gradient_text("ACR122U / PN532 · Proxmark3 · libnfc · dump · analisi · patch credito", P_MAGENTA, phase=tick, bold=False))
+    right.append(gradient_text(f"Coges MyKey toolkit · SRIX4K / ST25TB04K · {BRAND}", P_BLUE, phase=tick, bold=False))
+    right.append(gradient_text(f"ACR122U / PN532 · Proxmark3 · libnfc · dump · analisi · patch credito · {BRAND}", P_MAGENTA, phase=tick, bold=False))
     gap = 2
     left_w = max((vis_len(x) for x in left), default=0) + gap
     rows = max(len(left), len(right))

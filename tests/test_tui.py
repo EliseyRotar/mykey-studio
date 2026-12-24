@@ -115,7 +115,7 @@ def test_tui_splash_frames_sizes():
             assert len(fr) == h
             assert all(vis_len(x) <= w for x in fr)
     text = "\n".join(strip_ansi(x) for x in tui.art.splash_frames(100, 32)[8])
-    assert "MYKEY STUDIO" in text
+    assert "MYKEY STUDIO" in text and "by eli6" in text
 
 
 def test_tui_splash_and_tick_animation(tmp_path):
@@ -182,6 +182,7 @@ def test_render_main_menu(tmp_path):
     assert len(lines) == 30
     assert all(len(x) == 108 for x in lines)
     assert "MYKEY STUDIO" in joined
+    assert "by eli6" in joined
     assert "MENU  1/" in joined
     assert "LETTURA" in joined and "ANALISI" in joined
     assert "SCRITTURA" in joined and "BACKEND" in joined
@@ -689,6 +690,7 @@ def test_render_launcher():
     assert len(lines) == 26
     assert all(vis_len(x) <= 100 for x in lines)
     assert "M Y K E Y   S T U D I O" in text
+    assert "by eli6" in text
     assert "TUI" in text and "GUI" in text and "Self-test" in text
     assert "CLI classica" not in text
     assert "❯" in text
@@ -786,7 +788,8 @@ def test_launcher_main_dispatch(capsys, monkeypatch):
     assert "GUI OK" in capsys.readouterr().out
 
     assert launcher.main(["--version"]) == 0
-    assert "7.0.0" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert tui.VERSION in out and "by eli6" in out
 
 
 def test_launcher_menu_dispatch(capsys, monkeypatch):

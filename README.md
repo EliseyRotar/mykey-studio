@@ -1,6 +1,6 @@
 # mykey-studio
 
-Tool Python (TUI + GUI) per leggere, analizzare e scrivere chiavi **Coges MyKey** basate su **SRIX4K / ST25TB04K** (ISO/IEC 14443-B, 128 blocchi da 4 byte = 512 byte).
+Tool Python (TUI + GUI) **by eli6** per leggere, analizzare e scrivere chiavi **Coges MyKey** basate su **SRIX4K / ST25TB04K** (ISO/IEC 14443-B, 128 blocchi da 4 byte = 512 byte).
 
 Include:
 
@@ -28,7 +28,7 @@ Senza argomenti e con terminale interattivo si apre il selettore animato (↑↓
 
 ## TUI
 
-Tema **dark rosso/nero cyberhacker** (palette 256 colori: nero, cremisi, rosso acceso, bianco; verde neon solo per gli stati OK). All'avvio parte una **splash animata** (chiavetta 3D rotante, teschio, logo `MYKEY STUDIO`, barra di caricamento; saltabile con un tasto). Nella schermata principale:
+Tema **dark rosso/nero cyberhacker** (palette 256 colori: nero, cremisi, rosso acceso, bianco; verde neon solo per gli stati OK). Branding **by eli6** in splash, header, dialoghi, footer, launcher e GUI. All'avvio parte una **splash animata** (chiavetta 3D rotante, teschio, logo `MYKEY STUDIO`, barra di caricamento; saltabile con un tasto). Nella schermata principale:
 
 - header animato con logo, riflesso sul bordo e spinner di stato;
 - menu a due colonne: sezioni (LETTURA, ANALISI, SCRITTURA, BACKEND, SISTEMA) con icone, voce selezionata con evidenziazione pulsante e scorciatoie; nel pannello STATO: backend, UID, avanzamento dump, credito, badge Lock ID lampeggiante, **Prossimo passo** consigliato;

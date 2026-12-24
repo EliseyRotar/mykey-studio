@@ -32,6 +32,7 @@ from .backends import (
     read_full_dump,
 )
 from .core import (
+    BRAND,
     CREDIT_ENCODINGS,
     SRIX4K_BLOCKS,
     VERSION,
@@ -567,8 +568,8 @@ class TuiApp:
         return f"{fg(196)}{BOLD}{corners[0]}{RESET}{body}{fg(203)}{BOLD}{corners[1]}{RESET}"
 
     def _header(self, w: int, tick: int = 0) -> list[str]:
-        top = self._border_line(w, tick, ("╔", "╗"), "═", dots=" MYKEY STUDIO ")
-        title_plain = f"◆ MYKEY STUDIO {VERSION}"
+        top = self._border_line(w, tick, ("╔", "╗"), "═", dots=f" MYKEY STUDIO · {BRAND} ")
+        title_plain = f"◆ MYKEY STUDIO {VERSION} · {BRAND}"
         grad = art.gradient_text(title_plain, art.P_CYAN, phase=tick)
         spin = "◐◓◑◒"[tick % 4]
         right_txt = f"{spin} SRIX4K · ST25TB04K · ISO/IEC 14443-B"
@@ -833,7 +834,7 @@ class TuiApp:
             body = max(1, h - 3)
             max_top = max(0, len(lines) - body)
             top = max(0, min(top, max_top))
-            out = [self._bar(title, f"mykey-studio {VERSION}", color)]
+            out = [self._bar(title, f"mykey-studio {VERSION} · {BRAND}", color)]
             for i in range(body):
                 idx = top + i
                 if idx < len(lines):
@@ -847,7 +848,7 @@ class TuiApp:
             out.append(self._bar_hint(info))
             out.extend([""] * max(0, h - len(out)))
             self.term.frame(out[:h])
-            key = self._dialog_key(out, h, lambda: self._bar(title, f"mykey-studio {VERSION}", color))
+            key = self._dialog_key(out, h, lambda: self._bar(title, f"mykey-studio {VERSION} · {BRAND}", color))
             if key in ("esc", "enter", "q", "left"):
                 return
             if key == "up":
@@ -879,7 +880,7 @@ class TuiApp:
         top = 0
         while True:
             w, h = self.term.size()
-            out = [self._bar(title, f"mykey-studio {VERSION}")]
+            out = [self._bar(title, f"mykey-studio {VERSION} · {BRAND}")]
             if desc:
                 for line in wrap_text(desc, max(20, w - 4)):
                     out.append(f"  {C_DIM}{line}{RESET}")
@@ -919,7 +920,7 @@ class TuiApp:
             out = out[:h - 1]
             out.append(self._bar_hint(" ↑↓ scegli · Invio conferma · Esc annulla · 1-9 scelta rapida"))
             self.term.frame(out[:h])
-            key = self._dialog_key(out, h, lambda: self._bar(title, f"mykey-studio {VERSION}"))
+            key = self._dialog_key(out, h, lambda: self._bar(title, f"mykey-studio {VERSION} · {BRAND}"))
             if key == "esc":
                 return None
             if key == "enter":
@@ -950,7 +951,7 @@ class TuiApp:
         err = ""
         while True:
             w, h = self.term.size()
-            out = [self._bar(title, f"mykey-studio {VERSION}")]
+            out = [self._bar(title, f"mykey-studio {VERSION} · {BRAND}")]
             if desc:
                 for line in wrap_text(desc, max(20, w - 4)):
                     out.append(f"  {C_DIM}{line}{RESET}")
@@ -984,7 +985,7 @@ class TuiApp:
             out = out[:h - 1]
             out.append(self._bar_hint(" ↑↓/Tab campo · ←→/Home/End cursore · Invio conferma · Esc annulla · Backspace cancella"))
             self.term.frame(out[:h])
-            key = self._dialog_key(out, h, lambda: self._bar(title, f"mykey-studio {VERSION}"))
+            key = self._dialog_key(out, h, lambda: self._bar(title, f"mykey-studio {VERSION} · {BRAND}"))
             if key == "esc":
                 return None
             if key == "enter":
@@ -1094,7 +1095,7 @@ class TuiApp:
             options.append(("[ Digita o incolla un percorso... ]", None, "Scrivi un percorso file o cartella e premi Invio"))
             sel = max(0, min(sel, len(options) - 1))
             w, h = self.term.size()
-            out = [self._bar(title, f"mykey-studio {VERSION}")]
+            out = [self._bar(title, f"mykey-studio {VERSION} · {BRAND}")]
             out.append(f"  {C_DIM}Cartella:{RESET} {C_CYAN2}{cur}{RESET}")
             if err:
                 out.append(f"  {C_RED}{err}{RESET}")
@@ -1125,7 +1126,7 @@ class TuiApp:
             out = out[:h - 1]
             out.append(self._bar_hint(" ↑↓ scegli · Invio apri/seleziona · Backspace su · G digita percorso · Esc annulla"))
             self.term.frame(out[:h])
-            key = self._dialog_key(out, h, lambda: self._bar(title, f"mykey-studio {VERSION}"))
+            key = self._dialog_key(out, h, lambda: self._bar(title, f"mykey-studio {VERSION} · {BRAND}"))
             if key == "esc":
                 return None
             if key == "up":
@@ -1205,7 +1206,7 @@ class TuiApp:
         i = 0
         while th.is_alive():
             w, h = self.term.size()
-            lines = [self._bar(title, f"mykey-studio {VERSION}", C_CYAN2), ""]
+            lines = [self._bar(title, f"mykey-studio {VERSION} · {BRAND}", C_CYAN2), ""]
             if w >= 86 and h >= 22:
                 art_lines = art.render_key(i, compact=True)
                 for al in art_lines:
@@ -2297,7 +2298,8 @@ class TuiApp:
 
     def action_guide(self) -> None:
         lines = [
-            f"{C_CYAN2}{BOLD}MYKEY STUDIO {VERSION} — guida rapida{RESET}",
+            f"{C_CYAN2}{BOLD}MYKEY STUDIO {VERSION} · {BRAND} - guida rapida{RESET}",
+            f"{C_DIM}mykey-studio · SRIX4K/ST25TB04K · creato da eli6{RESET}",
             "",
             f"{C_YEL}{BOLD}Flusso tipico{RESET}",
             " 1. C  Connetti / cambia backend  →  PC/SC (ACR122U)",
@@ -2423,7 +2425,7 @@ class TuiApp:
     def run(self) -> int:
         self.term.enter()
         try:
-            self.log(f"mykey-studio {VERSION} avviato")
+            self.log(f"mykey-studio {VERSION} · {BRAND} avviato")
             self._splash()
             while self.running:
                 self._draw_main()
@@ -2452,8 +2454,8 @@ class TuiApp:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="mykey-studio --tui", description="TUI interattiva mykey-studio")
-    ap.add_argument("--version", action="version", version=f"mykey-studio {VERSION}")
+    ap = argparse.ArgumentParser(prog="mykey-studio --tui", description=f"TUI interattiva mykey-studio {VERSION} · {BRAND}")
+    ap.add_argument("--version", action="version", version=f"mykey-studio {VERSION} · {BRAND}")
     ap.add_argument("--file", default=None, help="dump JSON/BIN da caricare all'avvio")
     ap.add_argument("--check", action="store_true", help="verifica rendering TUI senza terminale interattivo")
     ap.add_argument("--no-anim", action="store_true", help="disattiva splash e animazioni ambientali")
@@ -2468,7 +2470,7 @@ def main(argv: list[str] | None = None) -> int:
         app.run()
         assert term.frames, "nessun frame renderizzato"
         ok = "MYKEY STUDIO" in term.last and "LETTURA" in term.last
-        print(f"TUI {'OK' if ok else 'FAIL'} (frame={len(term.frames)}, size={term.width}x{term.height}, VERSION={VERSION})")
+        print(f"TUI {'OK' if ok else 'FAIL'} (frame={len(term.frames)}, size={term.width}x{term.height}, VERSION={VERSION}, {BRAND})")
         return 0 if ok else 1
 
     if not sys.stdin.isatty() or not sys.stdout.isatty():
