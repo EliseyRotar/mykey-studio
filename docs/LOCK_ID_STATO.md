@@ -108,3 +108,6 @@ Fino ad allora `decode-mikai` segnala esplicitamente `LOCK ID ATTIVO` e `patch-c
   chiavette. Dettagli e hash in `docs/research/KEYDBASEPLUS_RICERCA.md`.
 - Per il Lock ID servono quindi il firmware/software del K4U Analyzer (o catture seriali K4U durante
   lettura/scrittura di una chiave cifrata) e i dump pre/post macchinetta.
+- Protocollo K4U ricavato da KeyDBasePlus (opcode `00`/`02`/`05`/`06`/`07`/`30-33`/`62`/`67`/
+  `68-73`/`78-81`, comandi `TCmdAnlTRR/TRW24bitChkS` e `*Prtz`): vedi `docs/K4U_PROTOCOL.md`.
+  Il comando candidato per la parte protetta/Lock ID e' `72`/`73` (`TRR/TRW24bitChkSPrtz`).
