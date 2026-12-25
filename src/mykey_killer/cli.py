@@ -1,4 +1,4 @@
-"""CLI di mykey_studio: stessi sottocomandi di mikav5 v5.x."""
+"""CLI interna di MyKey Killer: stessi sottocomandi di mikav5 v5.x."""
 from __future__ import annotations
 
 import argparse

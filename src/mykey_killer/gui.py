@@ -1,4 +1,4 @@
-"""GUI mykey_studio (CustomTkinter con fallback Tkinter/ttk).
+"""GUI MyKey Killer (CustomTkinter con fallback Tkinter/ttk).
 
 Avvio:
   python mikav5_gui.py [--file dump.json] [--selftest] [--check]
@@ -25,15 +25,15 @@ except Exception:  # pragma: no cover - fallback senza CustomTkinter
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from mykey_studio import BRAND, VERSION
-from mykey_studio.backends import (
+from mykey_killer import BRAND, VERSION
+from mykey_killer.backends import (
     BackendError,
     FileBackend,
     TagBackend,
     get_backend,
     read_full_dump,
 )
-from mykey_studio.core import (
+from mykey_killer.core import (
     SRIX4K_BLOCKS,
     Dump,
     annotate_block,
@@ -215,7 +215,7 @@ def parse_date_text(text: str) -> dt.date:
 class Mikav5GUI:
     def __init__(self, root: tk.Tk, initial_file: str | None = None):
         self.root = root
-        self.root.title(f"mykey-studio {VERSION} · {BRAND} - MyKey Coges / ACR122U")
+        self.root.title(f"MyKey Killer {VERSION} · {BRAND} - MyKey Coges / ACR122U")
         self.root.geometry("1320x880")
         self.w = Widgets(root)
         self.initial_file = initial_file
@@ -316,7 +316,7 @@ class Mikav5GUI:
         bott = w.frame(self.root)
         bott.pack(fill="x", padx=8, pady=(0, 8))
         w.label(bott, "", textvariable=self.status_var).pack(side="left", padx=4)
-        w.label(bott, f"mykey-studio {VERSION} · {BRAND}").pack(side="right", padx=4)
+        w.label(bott, f"MyKey Killer {VERSION} · {BRAND}").pack(side="right", padx=4)
 
     def _build_credit_tab(self, parent: tk.Misc) -> None:
         w = self.w
@@ -873,8 +873,8 @@ class Mikav5GUI:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="mikav5_gui", description="mykey-studio GUI")
-    ap.add_argument("--version", action="version", version=f"mykey-studio {VERSION} · {BRAND}")
+    ap = argparse.ArgumentParser(prog="mikav5_gui", description="MyKey Killer GUI")
+    ap.add_argument("--version", action="version", version=f"MyKey Killer {VERSION} · {BRAND}")
     ap.add_argument("--file", default=None, help="dump JSON/BIN da caricare all'avvio")
     ap.add_argument("--selftest", action="store_true", help="esegue selftest algoritmo legacy")
     ap.add_argument("--check", action="store_true", help="verifica costruzione UI ed esce")

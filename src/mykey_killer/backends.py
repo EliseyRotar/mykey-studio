@@ -1,4 +1,4 @@
-"""Backend di comunicazione per mykey_studio.
+"""Backend di comunicazione per MyKey Killer.
 
 - PCSCCBackend : ACR122U via PC/SC (pyscard). Parla direttamente col PN532
                  (pseudo-APDU FF 00 00 00 Lc D4 ...), configura i registri
@@ -834,7 +834,7 @@ def read_full_dump(backend: TagBackend, blocks: Iterable[int], chip: str = "SRIX
             print(f"[{b:03d}] {v.hex().upper()}  {hx(v)}")
     meta = {
         "timestamp": now_iso(),
-        "tool": f"mykey-studio/{VERSION}",
+        "tool": f"mykey-killer/{VERSION}",
         "backend": backend.info(),
         "errors": errors,
         "chip": chip,

@@ -3,13 +3,13 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "mykey-studio"
-version = "7.0.1"
-description = "Dump/parse/write tool per chiavi Coges MyKey (SRIX4K/ST25TB04K ISO14443-B) con ACR122U, PN532, Proxmark3 e libnfc"
+name = "mykey-killer"
+version = "8.0.0"
+description = "MyKey Killer - dump/parse/write tool per chiavi Coges MyKey (SRIX4K/ST25TB04K ISO14443-B) con ACR122U, PN532, Proxmark3 e libnfc"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "EliseyRotar" }]
+authors = [{ name = "eli6" }]
 keywords = ["nfc", "srix4k", "st25tb", "iso14443b", "acr122u", "proxmark3", "mykey", "coges"]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -25,9 +25,9 @@ gui = ["customtkinter>=5.2"]
 dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]
-mykey-studio = "mykey_studio.launcher:main"
-mykey-studio-tui = "mykey_studio.tui:main"
-mykey-studio-gui = "mykey_studio.gui:main"
+mykey-killer = "mykey_killer.launcher:main"
+mykey-killer-tui = "mykey_killer.tui:main"
+mykey-killer-gui = "mykey_killer.gui:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

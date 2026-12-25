@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from mykey_studio import cli
-from mykey_studio.backends import BackendError
-from mykey_studio.core import build_selftest_dump, load_dump, save_dump
+from mykey_killer import cli
+from mykey_killer.backends import BackendError
+from mykey_killer.core import build_selftest_dump, load_dump, save_dump
 
 
 def _write_selftest(tmp_path):
@@ -158,7 +158,7 @@ def test_cli_verify_uid_mismatch_and_no_blocks(tmp_path, capsys):
     rc = cli.main(["verify", "--backend", "file", "--file", str(jp), "--against", str(jp2), "--blocks", "0-7"])
     assert rc == 1
     assert "uid_mismatch=True" in capsys.readouterr().out
-    from mykey_studio.core import Dump
+    from mykey_killer.core import Dump
 
     part = Dump(uid=d.uid, chip=d.chip, blocks={0: d.blocks[0]})
     pp, _bp = save_dump(part, tmp_path / "part")

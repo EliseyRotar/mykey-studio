@@ -5,8 +5,8 @@ import subprocess
 
 import pytest
 
-from mykey_studio import backends as bk
-from mykey_studio.backends import BackendError, LibNFCBackend, PCSCCBackend, PM3Backend
+from mykey_killer import backends as bk
+from mykey_killer.backends import BackendError, LibNFCBackend, PCSCCBackend, PM3Backend
 
 UID_DISPLAY = "D0021A7B449012E1"
 UID_AIR = bytes.fromhex(UID_DISPLAY)[::-1]
@@ -553,7 +553,7 @@ def test_pm3_contiguous_hex_output(monkeypatch):
 
 
 def test_file_backend_block_range_127(tmp_path):
-    from mykey_studio.core import build_selftest_dump, save_dump
+    from mykey_killer.core import build_selftest_dump, save_dump
 
     jp, _bp = save_dump(build_selftest_dump(), tmp_path / "d")
     fb = bk.FileBackend(str(jp))

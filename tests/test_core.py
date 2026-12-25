@@ -3,8 +3,8 @@ from __future__ import annotations
 import pytest
 from real_vectors import BRANDLEE_LEGACY_5A, ZAVIDOS_LEGACY_VIRGIN, ZAVIDOS_LOCKID_10C
 
-from mykey_studio import core
-from mykey_studio.core import (
+from mykey_killer import core
+from mykey_killer.core import (
     BLOCK_SIZE,
     SRIX4K_BLOCKS,
     Dump,

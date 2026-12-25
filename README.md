@@ -1,67 +1,65 @@
-# mykey-studio
+# MyKey Killer
 
-Tool Python (TUI + GUI) **by eli6** per leggere, analizzare e scrivere chiavi **Coges MyKey** basate su **SRIX4K / ST25TB04K** (ISO/IEC 14443-B, 128 blocchi da 4 byte = 512 byte).
+Tool Python **by eli6** per leggere, analizzare e scrivere chiavi **Coges MyKey** basate su **SRIX4K / ST25TB04K** (ISO/IEC 14443-B, 128 blocchi da 4 byte = 512 byte).
 
 Include:
 
 - decodifica del formato **legacy MyKey/libmikai** (chiave di sessione, credito `0x21/0x25`, credito precedente `0x23/0x27`, contatore OTP, key ID, storico transazioni `0x34..0x3B`, puntatore `0x3C`, marker Lock ID);
 - patch credito offline o su tag (calcolo + scrittura con backup e verifica readback);
 - backend hardware: **ACR122U via PC/SC** (protocollo PN532 diretto), **Proxmark3 Iceman** (`hf 14b`), **libnfc/nfc-srix-tools** (`srix-dump`/`srix-restore`), **file** (dump JSON/BIN);
-- GUI CustomTkinter con fallback Tkinter/ttk;
-- **TUI interattiva animata** a schermo intero: splash di avvio con logo (chiavetta 3D + teschio), animazioni ambientali, launcher unico TUI/GUI/Self-test, wizard guidato;
+- **TUI interattiva animata** a schermo intero con apertura 3D, mini-menu TUI / Self-test / Esci, schermata di caricamento, menu ridisegnato e wizard guidato;
+- GUI CustomTkinter mantenuta come opzione nascosta (`--gui`), non più nel menu di avvio;
 - suite di test (`pytest`) con emulatore PN532/ACR122U, Proxmark3 e srix-tools.
 
-## Avvio unico
+## Avvio
 
 ```bash
-python mikav5.py                 # selettore animato: TUI · GUI · Self-test · Esci
-python mikav5.py --gui           # interfaccia grafica
-python mikav5.py --tui           # TUI animata a schermo intero (splash + logo + wizard)
-python mikav5.py --tui --no-anim # TUI senza animazioni (terminali remoti/registrazioni)
+python mikav5.py                 # apertura animata -> mini-menu TUI / Self-test / Esci
+python -m mykey_killer           # equivalente
+python mikav5.py --tui           # TUI diretta (flag nascosto)
+python mikav5.py --tui --no-anim # TUI senza animazioni (flag nascosto)
 python mikav5.py --tui --file dumps/chiave1.json
 python mikav5.py --tui --check   # verifica rendering senza terminale interattivo
-python mikav5.py --selftest      # self-test algoritmo legacy
-python -m mykey_studio           # equivalente a python mikav5.py
+python mikav5.py --selftest      # self-test algoritmo legacy (flag nascosto)
+python mikav5.py --gui           # GUI (flag nascosto, non nel menu di avvio)
+python mikav5.py --version
 ```
 
-Senza argomenti e con terminale interattivo si apre il selettore animato (↑↓/Invio, oppure 1-4, T/G/S/Q). La **CLI classica è stata rimossa**: non esistono più `--classic` né i sottocomandi da riga di comando; per l'automazione si usa la TUI o la GUI. Se stdin/stdout non sono un tty viene stampato solo l'aiuto.
+Senza argomenti e con terminale interattivo parte l'**animazione di apertura MyKey Killer** (chiavetta 3D rotante, titolo rivelato dal centro, palette rosso/nero; saltabile con **SPACE**). Al termine compare il **mini-menu centrale** con le sole voci **TUI**, **Self-test**, **Esci** (`↑↓`/Invio, oppure `T`/`S`/`Q`; `Esc` = esci). Scegliendo **TUI** parte la schermata di **caricamento** (barra + percentuale + step realistici, saltabile con SPACE) e poi si apre direttamente il menu principale, senza una seconda splash.
+
+I flag `--tui`, `--selftest`, `--gui`, `--version`, `--no-anim` restano funzionanti ma non sono pubblicizzati nel menu. La vecchia CLI classica è stata rimossa: il modulo `mykey_killer.cli` resta solo come libreria interna. Se stdin/stdout non sono un tty viene stampato solo l'aiuto.
 
 ## TUI
 
-Tema **dark rosso/nero cyberhacker** (palette 256 colori: nero, cremisi, rosso acceso, bianco; verde neon solo per gli stati OK). Branding **by eli6** in splash, header, dialoghi, footer, launcher e GUI. All'avvio parte una **splash animata** (chiavetta 3D rotante, teschio, logo `MYKEY STUDIO`, barra di caricamento; saltabile con un tasto). Nella schermata principale:
+Tema **dark rosso/nero cyberhacker** (palette 256 colori: nero, cremisi, rosso acceso, bianco; verde neon solo per gli stati OK). Branding **MyKey Killer** e autore **eli6 / by eli6** in apertura, header, dialoghi, footer, launcher e guida.
 
-- header animato con logo, riflesso sul bordo e spinner di stato;
-- menu a due colonne: sezioni (LETTURA, ANALISI, SCRITTURA, BACKEND, SISTEMA) con icone, voce selezionata con evidenziazione pulsante e scorciatoie; nel pannello STATO: backend, UID, avanzamento dump, credito, badge Lock ID lampeggiante, **Prossimo passo** consigliato;
-- ANTEPRIMA della voce selezionata/dell'analisi e LOG in tempo reale con colori per livello;
-- footer con suggerimenti e toast animati;
-- animazioni ambientali continue (10-12 fps) e animazione anche nei dialoghi e durante le operazioni lunghe (spinner + barra + chiavetta).
-
-Nuova voce **Avvio guidato (Z)**: wizard passo-passo che connette il backend, legge il tag, salva il dump, esegue l'analisi e propone patch/salvataggio; con Lock ID attivo blocca la patch legacy.
-
+- **Apertura**: titolo `MYKEY KILLER` rivelato dal centro verso l'esterno con stili/font alternati (`░▒▓█#@%&`), glow e scanline; **chiavetta 3D** in ASCII/Unicode con prospettiva, ombreggiatura, riflessi e rotazione; sottotitolo `SRIX4K / ST25TB04K · COGES MYKEY TOOLKIT` e `fatto da eli6 · by eli6`. Durata ~3,8 s, saltabile con SPACE.
+- **Caricamento**: box centrale con barra di progresso e percentuale, spinner e step realistici (`Inizializzazione terminale`, `Caricamento configurazione`, `Preparazione backend NFC / PC/SC`, `Caricamento motore MyKey`, `Verifica integrità moduli`, `Avvio interfaccia MyKey Killer`). Durata ~2,6 s, saltabile con SPACE.
+- **Menu principale ridisegnato**: header animato con bordo a riflesso, spinner e sottotitolo; colonna sinistra con sezioni (LETTURA, ANALISI, SCRITTURA, BACKEND, SISTEMA), icone, evidenziazione pulsante, contatore e titolo sezione; pannello STATO con backend, UID, dump, credito, Lock ID e **Prossimo passo**; pannello ANTEPRIMA con titolo della voce, descrizione e analisi; LOG in tempo reale; footer con scorciatoie e toast animati.
+- Animazioni ambientali continue e animazione anche nei dialoghi e durante le operazioni lunghe.
+- **Avvio guidato (Z)**: wizard passo-passo che connette il backend, legge il tag, salva il dump, esegue l'analisi e propone patch/salvataggio; con Lock ID attivo blocca la patch legacy.
 - **LETTURA**: avvio guidato, leggi tag (dump completo, salvataggio automatico in `dumps/`), leggi intervallo di blocchi, carica dump, salva dump.
 - **ANALISI**: analisi legacy MyKey (credito, key ID, OTP, vendor, session key, storico, Lock ID, verdetto), mappa blocchi, brute-force checksum, diff tra due dump, codifica credito.
 - **SCRITTURA**: patch credito con anteprima (form credito/data) e scelta applica al tag / salva dump patchato offline / torna; applica patch già calcolata; salva dump patchato offline; scrivi blocco singolo con backup e readback; verifica tag contro dump; ripristino dump sul tag; tear plan.
 - **BACKEND**: connetti/cambia (PC/SC ACR122U, libnfc, Proxmark3, file), info lettore/tag, disconnetti.
 - **SISTEMA**: elenco backup in `dumps/`, self-test, log completo, guida rapida, esci.
-- Dialoghi modali: elenchi a scelta con descrizione, moduli a più campi con validazione (cursore, Backspace, Tab), conferme Sì/No (Y/N), report scrollabili e file picker (cartelle, `*.json`/`*.bin`, percorso digitato con G).
-- Le operazioni lunghe girano in un thread con animazione (chiavetta 3D, spinner, barra) e avanzamento; errori backend mostrati in dialogo e registrati nei log.
-- Scorciatoie menu: `Z` avvio guidato, `L` leggi tutto, `R` intervallo, `F` carica, `S` salva, `A` analisi, `M` mappa, `K` checksum, `D` diff, `E` encoding, `P` patch, `W` applica patch, `O` patch offline, `B` scrivi blocco, `V` verifica, `T` ripristina, `J` tear plan, `C` connetti, `I` info, `N` disconnetti, `U` backup, `?` self-test, `G` log, `H` guida, `Q` esci.
-- Richiede un terminale interattivo (tty), minimo 80x24 caratteri; su Windows abilita VT e UTF-8, su POSIX Raw mode + ripristino terminale in uscita. Animazioni disattivabili con `--no-anim` o `MYKEY_STUDIO_NO_ANIM=1`.
+- Dialoghi modali: elenchi a scelta con descrizione, moduli a più campi con validazione, conferme Sì/No, report scrollabili e file picker.
+- Richiede un terminale interattivo (tty), minimo 80x24 caratteri; su Windows abilita VT e UTF-8, su POSIX Raw mode + ripristino terminale in uscita. Animazioni disattivabili con `--no-anim`, `MYKEY_KILLER_NO_ANIM=1` (fallback storico `MYKEY_STUDIO_NO_ANIM=1`).
 
 ## Struttura
 
 ```
-mikav5.py              shim launcher (selettore animato TUI/GUI/Self-test)
-mikav5_gui.py          shim GUI (mykey_studio.gui)
-src/mykey_studio/
+mikav5.py              shim storico di avvio MyKey Killer
+mikav5_gui.py          shim GUI nascosta (mykey_killer.gui)
+src/mykey_killer/
   core.py              dump format, mappa blocchi, checksum, formato legacy MyKey
   backends.py          PCSCCBackend, LibNFCBackend, PM3Backend, FileBackend
   cli.py               modulo interno legacy (selftest/tearplan; non esposto come CLI)
-  gui.py               GUI CustomTkinter / Tkinter
-  tui.py               TUI animata (terminale, splash, menu, dialoghi, azioni, wizard)
-  tui_art.py           logo ASCII/ANSI, chiavetta 3D, teschio, gradiente, splash frames
-  launcher.py          selettore animato TUI/GUI/Self-test e dispatch
-  __main__.py          entry point python -m mykey_studio
+  gui.py               GUI CustomTkinter / Tkinter (nascosta)
+  tui.py               TUI MyKey Killer (terminale, menu, dialoghi, azioni, wizard)
+  tui_art.py           logo ASCII/ANSI, chiavetta 3D, apertura, caricamento, box, gradienti
+  launcher.py          apertura animata, mini-menu TUI/Self-test/Esci, loading e dispatch
+  __main__.py          entry point python -m mykey_killer
 tests/                 pytest (core, backends con mock, CLI interna, TUI/launcher/animazioni)
 docs/                  protocollo, procedura dump, stato Lock ID, K4U protocol
 dumps/                 locale, ignorato da git (mai committare dump/chiavi)
@@ -88,7 +86,7 @@ Requisiti per backend:
 
 ## CLI classica (rimossa)
 
-La vecchia CLI argparse (`--classic`, sottocomandi `dump`, `parse`, `write`, `patch-credit`, ecc.) è stata **rimossa** dall'interfaccia pubblica: tutto si fa dalla TUI animata o dalla GUI. Il modulo `mykey_studio.cli` resta solo come libreria interna (usata da self-test e tear plan della TUI).
+La vecchia CLI argparse (`--classic`, sottocomandi `dump`, `parse`, `write`, `patch-credit`, ecc.) è stata **rimossa** dall'interfaccia pubblica: tutto si fa dalla TUI animata (o dalla GUI nascosta con `--gui`). Il modulo `mykey_killer.cli` resta solo come libreria interna (usata da self-test e tear plan della TUI).
 
 ## Note backend
 

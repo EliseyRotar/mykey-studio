@@ -1,4 +1,4 @@
-"""Core offline di mykey_studio: dump format, mappa blocchi, checksum, credito legacy MyKey.
+"""Core offline di MyKey Killer: dump format, mappa blocchi, checksum, credito legacy MyKey.
 
 Nessuna dipendenza hardware: tutte le funzioni lavorano su Dump/bytes.
 Formato dump: 128 blocchi da 4 byte (SRIX4K/ST25TB04K), ogni blocco in ordine
@@ -15,7 +15,9 @@ import struct
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-VERSION = "7.0.1"
+VERSION = "8.0.0"
+APP_NAME = "MyKey Killer"
+APP_SLUG = "mykey-killer"
 BRAND = "by eli6"
 BLOCK_SIZE = 4
 SRIX4K_BLOCKS = 128  # 512 byte

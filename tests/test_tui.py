@@ -4,10 +4,10 @@ import datetime as dt
 
 import pytest
 
-from mykey_studio import launcher, tui
-from mykey_studio.backends import BackendError, FileBackend, TagBackend
-from mykey_studio.core import build_selftest_dump, load_dump, save_dump
-from mykey_studio.tui import (
+from mykey_killer import launcher, tui
+from mykey_killer.backends import BackendError, FileBackend, TagBackend
+from mykey_killer.core import build_selftest_dump, load_dump, save_dump
+from mykey_killer.tui import (
     FakeTerminal,
     ScriptedKeys,
     TuiApp,
@@ -91,31 +91,67 @@ def test_wrap_text():
 
 
 def test_tui_art_logo_and_key():
-    assert len(tui.art.big_title("MYKEY STUDIO")) == 5
-    assert all(len(x) <= 80 for x in tui.art.big_title("MYKEY STUDIO"))
-    title = tui.art.big_title_ansi("MYKEY STUDIO", tick=2, shine=10)
+    assert len(tui.art.big_title("MYKEY KILLER")) == 5
+    assert all(len(x) <= 80 for x in tui.art.big_title("MYKEY KILLER"))
+    title = tui.art.big_title_ansi("MYKEY KILLER", tick=2, shine=10)
     assert len(title) == 5 and all(vis_len(x) > 0 for x in title)
     assert strip_ansi(tui.art.gradient_text("CIAO", phase=1)) == "CIAO"
     key = tui.art.render_key(0)
     assert key and any("█" in strip_ansi(x) for x in key)
     assert tui.art.render_key(1) != tui.art.render_key(0)
+    key3d = tui.art.render_key3d(0.0, 40, 12)
+    assert len(key3d) == 12 and all(vis_len(x) <= 40 for x in key3d)
+    assert "\n".join(strip_ansi(x) for x in key3d).strip()
+    assert tui.art.render_key3d(0.7, 40, 12) != key3d
     skull = tui.art.render_skull(0)
     assert skull and "█" in strip_ansi("\n".join(skull))
     hdr = tui.art.launcher_header(3, 100)
-    assert any("█" in strip_ansi(x) for x in hdr)
+    assert any("█" in strip_ansi(x) or "▄" in strip_ansi(x) for x in hdr)
     glitched = tui.art.glitch(key, 9)
     assert len(glitched) == len(key)
 
 
-def test_tui_splash_frames_sizes():
+def test_tui_opening_frames_sizes():
     for w, h in ((80, 24), (96, 32), (120, 40)):
-        frames = tui.art.splash_frames(w, h)
-        assert len(frames) == tui.art.SPLASH_FRAME_COUNT
+        frames = tui.art.opening_frames(w, h)
+        assert len(frames) == tui.art.OPENING_FRAME_COUNT
         for fr in frames:
             assert len(fr) == h
             assert all(vis_len(x) <= w for x in fr)
-    text = "\n".join(strip_ansi(x) for x in tui.art.splash_frames(100, 32)[8])
-    assert "MYKEY STUDIO" in text and "by eli6" in text
+            assert "\ufffd" not in "\n".join(fr)
+    final = "\n".join(strip_ansi(x) for x in tui.art.opening_frames(116, 34)[-1])
+    assert "SRIX4K / ST25TB04K" in final
+    assert "fatto da eli6" in final and "by eli6" in final
+    first = "\n".join(strip_ansi(x) for x in tui.art.opening_frames(80, 24)[0])
+    final_80 = "\n".join(strip_ansi(x) for x in tui.art.opening_frames(80, 24)[-1])
+    assert "SYSTEM BOOT" in first
+    assert first != final_80
+    assert "█" in final
+
+
+def test_tui_loading_frames_sizes():
+    for w, h in ((80, 24), (116, 34)):
+        frames = tui.art.loading_frames(w, h)
+        assert len(frames) == tui.art.LOADING_FRAME_COUNT
+        for fr in frames:
+            assert len(fr) == h
+            assert all(vis_len(x) <= w for x in fr)
+            assert "\ufffd" not in "\n".join(fr)
+    text = "\n".join(strip_ansi(x) for x in tui.art.loading_frames(80, 24)[-1])
+    assert "MYKEY KILLER" in text and "100%" in text and "SPACE per saltare" in text
+
+
+def test_tui_opening_skip_space():
+    class AnimTerm(FakeTerminal):
+        animated = True
+
+    term = AnimTerm(80, 24)
+    keys = ScriptedKeys([" "])
+    assert launcher.play_opening(term, keys, animate=True, delay=0.0) is True
+    assert len(term.frames) < tui.art.OPENING_FRAME_COUNT
+    term2 = AnimTerm(80, 24)
+    assert launcher.play_loading(term2, ScriptedKeys([" "]), animate=True, delay=0.0) is True
+    assert len(term2.frames) < tui.art.LOADING_FRAME_COUNT
 
 
 def test_tui_splash_and_tick_animation(tmp_path):
@@ -123,7 +159,7 @@ def test_tui_splash_and_tick_animation(tmp_path):
     app = TuiApp(term, ScriptedKeys([]), animate=True)
     app._sleep_poll = lambda delay: None  # type: ignore[method-assign]
     app._splash()
-    assert len(term.frames) == tui.art.SPLASH_FRAME_COUNT
+    assert len(term.frames) == tui.art.OPENING_FRAME_COUNT
     app0, _term, _keys = _app(tmp_path, [])
     a = app0.render(tick=0)
     b = app0.render(tick=5)
@@ -135,6 +171,9 @@ def test_tui_splash_and_tick_animation(tmp_path):
 def test_tui_anim_flag_env(monkeypatch):
     term = FakeTerminal()
     term.animated = True
+    monkeypatch.setenv("MYKEY_KILLER_NO_ANIM", "1")
+    assert TuiApp(term, ScriptedKeys([])).animate is False
+    monkeypatch.delenv("MYKEY_KILLER_NO_ANIM")
     monkeypatch.setenv("MYKEY_STUDIO_NO_ANIM", "1")
     assert TuiApp(term, ScriptedKeys([])).animate is False
     monkeypatch.delenv("MYKEY_STUDIO_NO_ANIM")
@@ -181,7 +220,7 @@ def test_render_main_menu(tmp_path):
     joined = "\n".join(lines)
     assert len(lines) == 30
     assert all(len(x) == 108 for x in lines)
-    assert "MYKEY STUDIO" in joined
+    assert "MYKEY KILLER" in joined
     assert "by eli6" in joined
     assert "MENU  1/" in joined
     assert "LETTURA" in joined and "ANALISI" in joined
@@ -212,6 +251,12 @@ def test_render_small_and_24_rows(tmp_path):
     lines = app.render()
     assert len(lines) == 24
     assert all(vis_len(x) <= 80 for x in lines)
+    app, _term, _keys = _app(tmp_path, [], width=116, height=34)
+    lines = app.render()
+    assert len(lines) == 34
+    assert all(vis_len(x) <= 116 for x in lines)
+    text = "\n".join(strip_ansi(x) for x in lines)
+    assert "MYKEY KILLER" in text and "STATO" in text and "ANTEPRIMA" in text
 
 
 def test_navigation_keys(tmp_path):
@@ -494,7 +539,7 @@ def test_patch_offline_flow(tmp_path):
     app.action_patch_offline()
     out = load_dump(tmp_path / "off.json")
     assert out.blocks[0x21] != build_selftest_dump().blocks[0x21]
-    from mykey_studio.core import mikai_analyze
+    from mykey_killer.core import mikai_analyze
 
     an = mikai_analyze(out)
     assert an["available"] and an["credit_ok"]
@@ -689,40 +734,36 @@ def test_render_launcher():
     text = "\n".join(strip_ansi(x) for x in lines)
     assert len(lines) == 26
     assert all(vis_len(x) <= 100 for x in lines)
-    assert "M Y K E Y   S T U D I O" in text
-    assert "by eli6" in text
-    assert "TUI" in text and "GUI" in text and "Self-test" in text
-    assert "CLI classica" not in text
-    assert "❯" in text
-    assert "github.com/EliseyRotar/mykey-studio" in text
-    small = [strip_ansi(x) for x in launcher.render_launcher(0, 66, 24)]
+    assert "MYKEY KILLER" in text and "by eli6" in text
+    assert "TUI" in text and "Self-test" in text and "Esci" in text
+    assert "GUI" not in text
+    assert "GUI" not in "\n".join(strip_ansi(x) for x in launcher.render_launcher(0, 80, 24))
+    assert "github.com/EliseyRotar/mykey-killer" in text
+    small = [strip_ansi(x) for x in launcher.render_launcher(0, 80, 24)]
     assert len(small) == 24
-    assert all(len(x) <= 66 for x in small)
+    assert all(len(x) <= 80 for x in small)
     assert any("TUI" in x for x in small)
     big = [strip_ansi(x) for x in launcher.render_launcher(1, 110, 34, tick=5)]
     assert len(big) == 34 and all(len(x) <= 110 for x in big)
-    assert "█" in "\n".join(big)
+    assert any("█" in x or "▄" in x for x in big)
 
 
 def test_launcher_modes_no_classic():
     keys = [m[0] for m in launcher.MODES]
-    assert keys == ["tui", "gui", "selftest", "quit"]
-    assert all("classic" not in k for k in keys)
+    assert keys == ["tui", "selftest", "quit"]
+    assert "gui" not in keys and "classic" not in keys
     assert all(len(m) == 4 for m in launcher.MODES)
 
 
 def test_select_mode_scripted():
     term = FakeTerminal(100, 26)
     assert launcher.select_mode(term, ScriptedKeys(["enter"])) == "tui"
-    assert launcher.select_mode(term, ScriptedKeys(["down", "enter"])) == "gui"
-    assert launcher.select_mode(term, ScriptedKeys(["down", "down", "enter"])) == "selftest"
-    assert launcher.select_mode(term, ScriptedKeys(["down", "down", "down", "enter"])) == "quit"
+    assert launcher.select_mode(term, ScriptedKeys(["down", "enter"])) == "selftest"
+    assert launcher.select_mode(term, ScriptedKeys(["down", "down", "enter"])) == "quit"
     assert launcher.select_mode(term, ScriptedKeys(["1"])) == "tui"
-    assert launcher.select_mode(term, ScriptedKeys(["2"])) == "gui"
-    assert launcher.select_mode(term, ScriptedKeys(["3"])) == "selftest"
-    assert launcher.select_mode(term, ScriptedKeys(["4"])) == "quit"
+    assert launcher.select_mode(term, ScriptedKeys(["2"])) == "selftest"
+    assert launcher.select_mode(term, ScriptedKeys(["3"])) == "quit"
     assert launcher.select_mode(term, ScriptedKeys(["t"])) == "tui"
-    assert launcher.select_mode(term, ScriptedKeys(["g"])) == "gui"
     assert launcher.select_mode(term, ScriptedKeys(["s"])) == "selftest"
     assert launcher.select_mode(term, ScriptedKeys(["q"])) == "quit"
     assert launcher.select_mode(term, ScriptedKeys(["esc"])) == "quit"
@@ -747,15 +788,65 @@ def test_select_mode_animated_poll():
 
     term = AnimTerm(100, 26)
     term.animated = True
-    assert launcher.select_mode(term, PollKeys()) == "gui"
+    assert launcher.select_mode(term, PollKeys()) == "selftest"
     assert len(term.frames) >= 4
+
+
+def test_run_interactive_flow(monkeypatch):
+    class AnimTerm(FakeTerminal):
+        animated = True
+
+    called: list[str] = []
+    monkeypatch.setattr(launcher, "dispatch_mode", lambda mode: called.append(mode) or 0)
+    term = AnimTerm(80, 24)
+    term.animated = True
+    keys = ScriptedKeys([" ", "enter", " "])
+    assert launcher.run_interactive(term, keys) == 0
+    assert called == ["tui"]
+    assert len(term.frames) >= 3
+    assert term.active is False
+    text = "\n".join(strip_ansi(x) for x in term.frames)
+    assert "MYKEY KILLER" in text
+    assert "TUI" in text and "Self-test" in text and "Esci" in text
+    assert "CARICAMENTO" in text and "Inizializzazione terminale" in text
+    menu = tui.TuiApp(FakeTerminal(80, 24), ScriptedKeys([]), animate=False).render()
+    assert "LETTURA" in "\n".join(strip_ansi(x) for x in menu)
+
+
+def test_no_old_branding_user_facing(tmp_path):
+    from pathlib import Path
+
+    readme = Path("README.md").read_text(encoding="utf-8")
+    assert "MYKEY STUDIO" not in readme
+    assert "mykey-studio" not in readme
+    app, _term, _keys = _app(tmp_path, [], width=116, height=34)
+    surfaces = [
+        "\n".join(strip_ansi(x) for x in app.render()),
+        "\n".join(strip_ansi(x) for x in launcher.render_launcher(0, 80, 24)),
+        "\n".join(strip_ansi(x) for x in tui.art.opening_frames(80, 24)[-1]),
+        "\n".join(strip_ansi(x) for x in tui.art.loading_frames(80, 24)[-1]),
+    ]
+    joined = "\n".join(surfaces)
+    assert "MYKEY STUDIO" not in joined and "mykey-studio" not in joined
+    assert "MYKEY KILLER" in joined and "MyKey Killer" in readme
+
+
+def test_launcher_hidden_flags(capsys):
+    assert launcher.main(["--no-anim", "--tui", "--check"]) == 0
+    assert "TUI OK" in capsys.readouterr().out
+    assert launcher.main(["--gui", "--check"]) == 0
+    assert "GUI OK" in capsys.readouterr().out
+    assert launcher.main(["--version"]) == 0
+    out = capsys.readouterr().out
+    assert "MyKey Killer" in out and "8.0.0" in out
 
 
 def test_dispatch_modes(capsys):
     assert launcher.dispatch_mode("quit") == 0
     assert launcher.dispatch_mode("plain") == 0
     out = capsys.readouterr().out
-    assert "Uso:" in out and "CLI classica" in out
+    assert "Uso:" in out and "MyKey Killer" in out
+    assert "GUI non e' piu' nel menu" in out
     assert launcher.dispatch_mode("classic") == 2
     assert launcher.dispatch_mode("selftest") == 0
     assert "SELFTEST: PASS" in capsys.readouterr().out
@@ -767,7 +858,7 @@ def test_dispatch_modes(capsys):
 def test_launcher_main_dispatch(capsys, monkeypatch):
     assert launcher.main([]) == 0
     out = capsys.readouterr().out
-    assert "mykey-studio" in out and "Uso:" in out
+    assert "MyKey Killer" in out and "Uso:" in out
 
     assert launcher.main(["--tui", "--check"]) == 0
     assert "TUI OK" in capsys.readouterr().out
@@ -779,7 +870,7 @@ def test_launcher_main_dispatch(capsys, monkeypatch):
     assert "SELFTEST: PASS" in capsys.readouterr().out
 
     assert launcher.main(["--classic", "selftest"]) == 2
-    assert "CLI classica" in capsys.readouterr().out
+    assert "non riconosciuto" in capsys.readouterr().out
 
     assert launcher.main(["tui", "--check"]) == 0
     assert "TUI OK" in capsys.readouterr().out
@@ -789,7 +880,7 @@ def test_launcher_main_dispatch(capsys, monkeypatch):
 
     assert launcher.main(["--version"]) == 0
     out = capsys.readouterr().out
-    assert tui.VERSION in out and "by eli6" in out
+    assert tui.VERSION in out and "MyKey Killer" in out and "by eli6" in out
 
 
 def test_launcher_menu_dispatch(capsys, monkeypatch):
@@ -801,9 +892,9 @@ def test_launcher_menu_dispatch(capsys, monkeypatch):
 def test_python_module_entry(capsys, monkeypatch):
     import runpy
 
-    monkeypatch.setattr("sys.argv", ["mykey-studio"])
+    monkeypatch.setattr("sys.argv", ["mykey-killer"])
     with pytest.raises(SystemExit) as exc:
-        runpy.run_module("mykey_studio", run_name="__main__")
+        runpy.run_module("mykey_killer", run_name="__main__")
     assert exc.value.code == 0
     assert "Uso:" in capsys.readouterr().out
 
