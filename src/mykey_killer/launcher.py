@@ -75,18 +75,24 @@ def _close_owned_keys(keys: object) -> None:
         keys.close()
 
 
-def play_opening(term: object, keys: object, animate: bool = True, delay: float | None = None) -> bool:
-    """Riproduce l'animazione di apertura. Ritorna True se saltata o interrotta."""
+def play_opening(term: object, keys: object, animate: bool = True, delay: float | None = None) -> str:
+    """Schermata di apertura persistente: chiavetta rotante e titolo animato.
+
+    Ritorna "open" quando si preme INVIO (o SPACE), "quit" con ESC/Q/EOF.
+    """
     if not animate:
-        return False
+        return "open"
     wait = art.OPENING_DELAY if delay is None else delay
     w, h = term.size()
-    for frame in art.opening_frames(w, h):
-        term.frame(frame)
+    tick = 0
+    while True:
+        term.frame(art.opening_frame(w, h, tick))
         key = _wait_key_delay(keys, wait)
-        if key in (" ", "space", "esc", "q", "eof"):
-            return True
-    return False
+        if key in ("enter", " ", "space"):
+            return "open"
+        if key in ("esc", "q", "eof"):
+            return "quit"
+        tick += 1
 
 
 def play_loading(term: object, keys: object, animate: bool = True, delay: float | None = None) -> bool:
@@ -104,30 +110,35 @@ def play_loading(term: object, keys: object, animate: bool = True, delay: float 
 
 
 def render_launcher(sel: int, width: int, height: int, tick: int = 0) -> list[str]:
-    """Mini-menu centrale statico con le sole tre voci TUI / Self-test / Esci."""
+    """Mini-menu centrale animato con le sole tre voci TUI / Self-test / Esci."""
     w = max(40, width)
     h = max(12, height)
     bw = max(48, min(w - 6, 74))
     content_w = bw - 4
+    phase = tick // 2
+    border = art.P_FIRE[tick % len(art.P_FIRE):] + art.P_FIRE[:tick % len(art.P_FIRE)]
     content: list[str] = []
-    content.append(art.center_line(art.gradient_text(APP_NAME.upper(), art.P_FIRE, phase=0), content_w))
-    content.append(art.center_line(art.gradient_text("SRIX4K / ST25TB04K · COGES MYKEY TOOLKIT", art.P_BLUE, phase=0, bold=False), content_w))
+    content.append(art.center_line(art.gradient_text(APP_NAME.upper(), art.P_FIRE, phase=phase), content_w))
+    content.append(art.center_line(art.gradient_text("SRIX4K / ST25TB04K · COGES MYKEY TOOLKIT", art.P_BLUE, phase=phase, bold=False), content_w))
     content.append("")
+    marker = "❯" if tick % 6 < 3 else "▶"
     for i, (_key, label, desc, icon) in enumerate(MODES):
         active = i == sel
         num = f"{i + 1:02d}"
         if active:
-            line = f"{SEL_BG2} ❯ {num}  {icon}  {label:<10} {desc}{RESET}"
+            glow = 231 if tick % 4 < 2 else 203
+            line = f"{SEL_BG2} {marker} {num}  {icon}  {art.fg(glow)}{BOLD}{label:<10}{RESET}{SEL_BG2} {art.fg(255)}{desc}{RESET}"
             content.append(fit(line, content_w))
         else:
             col = C_RED if label == "TUI" else (C_TEXT if label == "Self-test" else C_DIM)
-            line = f"   {num}  {icon}  {col}{BOLD}{label:<10}{RESET} {C_DIM}{desc}{RESET}"
+            num_col = art.P_FIRE[(phase + i) % len(art.P_FIRE)]
+            line = f"   {art.fg(num_col)}{BOLD}{num}{RESET}  {icon}  {col}{BOLD}{label:<10}{RESET} {C_DIM}{desc}{RESET}"
             content.append(fit(line, content_w))
         content.append("")
-    content.append(art.center_line(art.gradient_text("↑↓ naviga · Invio conferma · T TUI · S Self-test · Q Esci", art.P_MAGENTA, phase=0, bold=False), content_w))
-    content.append(art.center_line(art.gradient_text(f"github.com/EliseyRotar/{APP_SLUG} · {BRAND}", art.P_CYAN, phase=0, bold=False), content_w))
+    content.append(art.center_line(art.gradient_text("↑↓ naviga · Invio conferma · T TUI · S Self-test · Q Esci", art.P_MAGENTA, phase=phase, bold=False), content_w))
+    content.append(art.center_line(art.gradient_text(f"github.com/EliseyRotar/{APP_SLUG} · {BRAND}", art.P_CYAN, phase=phase, bold=False), content_w))
     bh = min(h, max(12, len(content) + 2))
-    box = art.frame_box(content, bw, bh, tick=0, border_colors=art.P_FIRE, title=f"{APP_NAME.upper()} · {BRAND}")
+    box = art.frame_box(content, bw, bh, tick=tick, border_colors=border, title=f"{APP_NAME.upper()} · {BRAND}")
     left_pad = max(0, (w - bw) // 2)
     top_pad = max(0, (h - len(box)) // 2)
     out = [" " * w] * top_pad
@@ -140,15 +151,26 @@ def render_launcher(sel: int, width: int, height: int, tick: int = 0) -> list[st
 
 def _select_mode_loop(term: object, keys: object, animate: bool = False) -> str:
     sel = 0
+    tick = 0
     while True:
         w, h = term.size()
-        term.frame(render_launcher(sel, w, h, tick=0))
-        try:
-            key = keys.read_key()  # type: ignore[attr-defined]
-        except EOFError:
-            return "quit"
+        term.frame(render_launcher(sel, w, h, tick=tick))
+        if animate and hasattr(keys, "poll_key"):
+            try:
+                key = keys.poll_key(0.07)  # type: ignore[attr-defined]
+            except EOFError:
+                return "quit"
+            if key is None:
+                tick += 1
+                continue
+        else:
+            try:
+                key = keys.read_key()  # type: ignore[attr-defined]
+            except EOFError:
+                return "quit"
         if key is None:
             continue
+        tick += 1
         if key == "up":
             sel = (sel - 1) % len(MODES)
         elif key == "down":
@@ -209,11 +231,12 @@ def run_interactive(term: object | None = None, keys: object | None = None, forc
     term.enter()
     mode = "quit"
     try:
-        if animate:
-            play_opening(term, keys, animate=True)
-        mode = _select_mode_loop(term, keys, animate)
-        if mode == "tui" and animate:
-            play_loading(term, keys, animate=True)
+        if animate and play_opening(term, keys, animate=True) == "quit":
+            mode = "quit"
+        else:
+            mode = _select_mode_loop(term, keys, animate)
+            if mode == "tui" and animate:
+                play_loading(term, keys, animate=True)
     except KeyboardInterrupt:
         mode = "quit"
     finally:

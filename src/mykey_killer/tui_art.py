@@ -67,7 +67,6 @@ P_MAGENTA = [53, 89, 125, 161, 197, 204, 197, 161, 125, 89]
 P_BLUE = [52, 88, 124, 160, 196]
 P_FIRE = [52, 88, 124, 160, 196, 202, 208, 202, 196, 160, 124, 88]
 P_WHITE = [231, 224, 217, 210, 203, 196]
-P_BONE = [250, 252, 253, 254, 255, 254, 253, 252, 250]
 P_DARK = [52, 88, 124, 160, 52]
 
 # ------------------------------------------------------------------ glifi
@@ -190,34 +189,6 @@ _KEY_COMPACT = [
     "     ████     ",
 ]
 
-SKULL = [
-    "        ▄▄████████▄▄        ",
-    "      ▄███▀▀▀▀▀▀▀▀███▄      ",
-    "     ███▀  ▄▄▄▄▄▄  ▀███     ",
-    "    ██▀   ████████   ▀██    ",
-    "   ██▌   ███    ███   ▐██   ",
-    "   ██    ██      ██    ██   ",
-    "   ██    ██  ▄▄  ██    ██   ",
-    "   ██    ██  ▀▀  ██    ██   ",
-    "   ██▌   ██      ██   ▐██   ",
-    "    ██▄   ▀██████▀   ▄██    ",
-    "     ███▄▄  ▀▀▀▀  ▄▄███     ",
-    "       ▀███▄▄▄▄▄▄███▀       ",
-    "         ███ ██ ███         ",
-    "         ▀▀▀ ▀▀ ▀▀▀         ",
-]
-
-SKULL_COMPACT = [
-    "   ▄▄██████▄▄   ",
-    " ▄██▀▀    ▀▀██▄ ",
-    " ██▀  ▄▄  ▄▄  ▀█",
-    " ██   ██  ██   █",
-    " ▀██▄  ▀▀▀▀  ▄██",
-    "   ▀██▄▄▄▄▄▄██▀ ",
-    "     ██ ██ ██   ",
-    "     ▀▀ ▀▀ ▀▀   ",
-]
-
 MINI_LOGO = [
     "  ▄███▄  ",
     " ██▀▀▀██ ",
@@ -276,12 +247,6 @@ def render_key(tick: int = 0, compact: bool = False) -> list[str]:
     """Chiavetta 2D animata (usata in progress e fallback)."""
     rows = _KEY_COMPACT if compact else _KEY_FULL
     return _paint_art(rows, tick, P_CYAN, P_WHITE, P_DARK, phase=tick, bold=True)
-
-
-def render_skull(tick: int = 0, compact: bool = False) -> list[str]:
-    """Teschio animato (pulsazione + riflesso)."""
-    rows = SKULL_COMPACT if compact else SKULL
-    return _paint_art(rows, tick, P_BONE, P_MAGENTA, P_DARK, phase=tick, bold=True)
 
 
 def render_mini_logo(tick: int = 0, width: int = 10) -> list[str]:
@@ -547,16 +512,40 @@ def frame_box(
     inner = w - 2
     edge = border_colors[0]
     top = "═" * inner
+    label = ""
+    label_start = -1
     if title and vis_len(title) + 6 <= inner:
         label = f"┤ {title} ├"
-        start = max(2, (inner - vis_len(label)) // 2)
-        top = top[:start] + label + top[start + vis_len(label):]
-    top_line = f"{fg(203)}{BOLD}╔{RESET}{fg(edge)}{BOLD}{top}{RESET}{fg(203)}{BOLD}╗{RESET}"
-    bottom = f"{fg(203)}{BOLD}╚{RESET}{fg(edge)}{BOLD}{'═' * inner}{RESET}{fg(203)}{BOLD}╝{RESET}"
+        label_start = max(2, (inner - vis_len(label)) // 2)
+        top = top[:label_start] + label + top[label_start + vis_len(label):]
+    if tick:
+        def paint_run(chars: str, offset: int, start: int = 0, label_range: tuple[int, int] | None = None) -> str:
+            parts: list[str] = []
+            for i, ch in enumerate(chars):
+                pos = start + i
+                if label_range and label_range[0] <= pos < label_range[1]:
+                    parts.append(f"{fg(231)}{BOLD}{ch}")
+                else:
+                    parts.append(f"{fg(border_colors[(pos + tick + offset) % len(border_colors)])}{BOLD}{ch}")
+            return "".join(parts)
+
+        lr = (label_start, label_start + len(label)) if label_start >= 0 else None
+        top_body = paint_run(top, 0, 0, lr)
+        bottom_body = paint_run("═" * inner, 3)
+        corner_a = border_colors[tick % len(border_colors)]
+        corner_b = border_colors[(tick + 3) % len(border_colors)]
+        side_col = border_colors[(tick // 2) % len(border_colors)]
+        top_line = f"{fg(corner_a)}{BOLD}╔{RESET}{top_body}{RESET}{fg(corner_a)}{BOLD}╗{RESET}"
+        bottom = f"{fg(corner_b)}{BOLD}╚{RESET}{bottom_body}{RESET}{fg(corner_b)}{BOLD}╝{RESET}"
+        side_l = f"{fg(side_col)}{BOLD}║{RESET}"
+        side_r = f"{fg(side_col)}{BOLD}║{RESET}"
+    else:
+        top_line = f"{fg(203)}{BOLD}╔{RESET}{fg(edge)}{BOLD}{top}{RESET}{fg(203)}{BOLD}╗{RESET}"
+        bottom = f"{fg(203)}{BOLD}╚{RESET}{fg(edge)}{BOLD}{'═' * inner}{RESET}{fg(203)}{BOLD}╝{RESET}"
+        side_l = f"{fg(edge)}║{RESET}"
+        side_r = f"{fg(edge)}║{RESET}"
     lines: list[str] = [top_line]
     body_h = h - 2
-    side_l = f"{fg(edge)}║{RESET}"
-    side_r = f"{fg(edge)}║{RESET}"
     for i in range(body_h):
         src = content[i] if i < len(content) else ""
         width_vis = vis_len(src)
@@ -570,10 +559,9 @@ def frame_box(
     return lines
 
 
-# ------------------------------------------------------------------ modelli ASCII 3D (skull + Coges key)
+# ------------------------------------------------------------------ modello ASCII 3D chiavetta Coges
 
 _ASCII_RAMP = " .,:;+*xX#%@"
-_BONE_COLORS = [124, 160, 196, 203, 250, 252, 254, 255]
 _KEY_BLACK_COLORS = [240, 244, 248, 252, 255, 231]
 _KEY_RED_COLORS = [88, 124, 160, 196, 203, 231]
 _KEY_LOGO_COLORS = [255, 231]
@@ -588,17 +576,6 @@ def _sd_round_box3(x: float, y: float, z: float, cx: float, cy: float, cz: float
     py = abs(y - cy) - hy + r
     pz = abs(z - cz) - hz + r
     return _vlen3(max(px, 0.0), max(py, 0.0), max(pz, 0.0)) + min(max(px, py, pz), 0.0) - r
-
-
-def _sd_ellipsoid(x: float, y: float, z: float, cx: float, cy: float, cz: float, rx: float, ry: float, rz: float) -> float:
-    px = (x - cx) / rx
-    py = (y - cy) / ry
-    pz = (z - cz) / rz
-    k0 = _vlen3(px, py, pz)
-    k1 = _vlen3(px / rx, py / ry, pz / rz)
-    if k1 == 0:
-        return -min(rx, ry, rz)
-    return k0 * (k0 - 1.0) / k1
 
 
 def _sd_round_rect2(x: float, y: float, cx: float, cy: float, hx: float, hy: float, r: float) -> float:
@@ -623,26 +600,6 @@ def _coges_key_material(x: float, y: float, z: float) -> str:
     return "red" if y < -0.32 else "black"
 
 
-def _skull_sdf(x: float, y: float, z: float) -> float:
-    head = _sd_ellipsoid(x, y, z, 0.0, 0.25, 0.0, 0.95, 0.95, 0.85)
-    jaw = _sd_ellipsoid(x, y, z, 0.0, -0.72, 0.03, 0.62, 0.58, 0.62)
-    d = min(head, jaw)
-    eye_l = _sd_ellipsoid(x, y, z, -0.37, 0.27, 0.55, 0.29, 0.33, 1.10)
-    eye_r = _sd_ellipsoid(x, y, z, 0.37, 0.27, 0.55, 0.29, 0.33, 1.10)
-    nose = _sd_ellipsoid(x, y, z, 0.0, -0.10, 0.55, 0.16, 0.23, 1.10)
-    d = max(d, -eye_l, -eye_r, -nose)
-    teeth = _sd_round_box3(x, y, z, 0.0, -0.88, 0.38, 0.36, 0.16, 0.18, 0.05)
-    d = min(d, teeth)
-    for gx in (-0.22, -0.075, 0.075, 0.22):
-        gap = _sd_round_box3(x, y, z, gx, -0.88, 0.53, 0.025, 0.17, 0.20, 0.02)
-        d = max(d, -gap)
-    return d
-
-
-def _skull_material(x: float, y: float, z: float) -> str:
-    return "bone"
-
-
 def _sdf_normal(fn, x: float, y: float, z: float, e: float = 0.035) -> tuple[float, float, float]:
     dx = fn(x + e, y, z) - fn(x - e, y, z)
     dy = fn(x, y + e, z) - fn(x, y - e, z)
@@ -652,13 +609,9 @@ def _sdf_normal(fn, x: float, y: float, z: float, e: float = 0.035) -> tuple[flo
 
 
 @lru_cache(maxsize=4)
-def _build_ascii_model(kind: str, step: float) -> tuple[tuple[float, float, float, float, float, float, str], ...]:
-    if kind == "key":
-        fn, matfn = _coges_key_sdf, _coges_key_material
-        x0, x1, y0, y1, z0, z1 = -1.10, 1.10, -1.70, 1.70, -0.32, 0.32
-    else:
-        fn, matfn = _skull_sdf, _skull_material
-        x0, x1, y0, y1, z0, z1 = -1.10, 1.10, -1.40, 1.35, -1.00, 1.00
+def _build_ascii_model(step: float) -> tuple[tuple[float, float, float, float, float, float, str], ...]:
+    fn, matfn = _coges_key_sdf, _coges_key_material
+    x0, x1, y0, y1, z0, z1 = -1.10, 1.10, -1.70, 1.70, -0.32, 0.32
     nx = int((x1 - x0) / step) + 1
     ny = int((y1 - y0) / step) + 1
     nz = int((z1 - z0) / step) + 1
@@ -688,14 +641,14 @@ def _rot3(x: float, y: float, z: float, angle: float, tilt: float) -> tuple[floa
 
 
 @lru_cache(maxsize=256)
-def _render_ascii_model_cached(kind: str, angle_q: int, cols: int, rows: int) -> tuple[str, ...]:
+def _render_ascii_model_cached(angle_q: int, cols: int, rows: int) -> tuple[str, ...]:
     angle = angle_q / 1000.0
-    step = 0.065 if kind == "key" else 0.075
-    vox = _build_ascii_model(kind, step)
-    if kind == "key":
-        scale = min((cols * 0.82) / 2.1, (rows * 0.90) / (3.3 * 0.5))
-    else:
-        scale = min((cols * 0.82) / 2.2, (rows * 0.90) / (2.8 * 0.5))
+    vox = _build_ascii_model(0.065)
+    roll = 0.35
+    cr, sr = math.cos(roll), math.sin(roll)
+    w_units = 2.1 * cr + 3.3 * sr
+    h_units = 2.1 * sr + 3.3 * cr
+    scale = min((cols * 0.84) / w_units, (rows * 0.92) / (h_units * 0.5))
     scale = max(scale, 1.0)
     cx, cy = cols / 2.0, rows / 2.0
     tilt = -0.16
@@ -705,6 +658,9 @@ def _render_ascii_model_cached(kind: str, angle_q: int, cols: int, rows: int) ->
     cells: dict[tuple[int, int], tuple[str, int, float]] = {}
     zbuf: dict[tuple[int, int], float] = {}
     for x, y, z, nx, ny, nz, mat in vox:
+        if roll:
+            x, y = x * cr - y * sr, x * sr + y * cr
+            nx, ny = nx * cr - ny * sr, nx * sr + ny * cr
         rx, ry, rz = _rot3(x, y, z, angle, tilt)
         persp = 5.5 / (5.5 - rz)
         col = round(cx + rx * persp * scale - 0.5)
@@ -725,11 +681,15 @@ def _render_ascii_model_cached(kind: str, angle_q: int, cols: int, rows: int) ->
             color = 231 if bright > 0.45 else 255
         elif mat == "red":
             color = _KEY_RED_COLORS[min(len(_KEY_RED_COLORS) - 1, int(bright * (len(_KEY_RED_COLORS) - 1)))]
-        elif mat == "black":
-            color = _KEY_BLACK_COLORS[min(len(_KEY_BLACK_COLORS) - 1, int(bright * (len(_KEY_BLACK_COLORS) - 1)))]
         else:
-            color = _BONE_COLORS[min(len(_BONE_COLORS) - 1, int(bright * (len(_BONE_COLORS) - 1)))]
+            color = _KEY_BLACK_COLORS[min(len(_KEY_BLACK_COLORS) - 1, int(bright * (len(_KEY_BLACK_COLORS) - 1)))]
         cells[key] = (ch, color, bright)
+    if cells:
+        min_col = min(c for c, _r in cells)
+        max_col = max(c for c, _r in cells)
+        shift_x = (cols - (max_col - min_col + 1)) // 2 - min_col
+        if shift_x:
+            cells = {(c + shift_x, r): v for (c, r), v in cells.items() if 0 <= c + shift_x < cols}
     lines: list[str] = []
     for row in range(rows):
         buf: list[str] = []
@@ -744,18 +704,14 @@ def _render_ascii_model_cached(kind: str, angle_q: int, cols: int, rows: int) ->
     return tuple(lines)
 
 
-def render_ascii_skull(angle: float, cols: int = 34, rows: int = 14) -> list[str]:
-    return list(_render_ascii_model_cached("skull", round(float(angle) * 1000.0), max(8, int(cols)), max(5, int(rows))))
-
-
 def render_ascii_coges_key(angle: float, cols: int = 34, rows: int = 14) -> list[str]:
-    return list(_render_ascii_model_cached("key", round(float(angle) * 1000.0), max(8, int(cols)), max(5, int(rows))))
+    return list(_render_ascii_model_cached(round(float(angle) * 1000.0), max(8, int(cols)), max(5, int(rows))))
 
 
 # ------------------------------------------------------------------ apertura / caricamento
 
 OPENING_FRAME_COUNT = 30
-OPENING_DELAY = 0.085
+OPENING_DELAY = 0.075
 
 LOADING_FRAME_COUNT = 28
 LOADING_DELAY = 0.095
@@ -768,59 +724,99 @@ LOADING_STEPS = [
     "Avvio interfaccia MyKey Killer",
 ]
 
-
-def _opening_title_line(text: str, radius: int) -> str:
-    center = len(text) / 2.0
-    buf: list[str] = []
-    for i, ch in enumerate(text):
-        if abs(i - center) > radius or ch == " ":
-            buf.append(" ")
-            continue
-        col = P_FIRE[(i // 2) % len(P_FIRE)]
-        if abs(i - center) <= 1:
-            col = 231
-        buf.append(f"{fg(col)}{BOLD}{ch}{RESET}")
-    return "".join(buf)
+_ASCII_BIG = {
+    "M": ["#   #", "## ##", "# # #", "#   #", "#   #"],
+    "Y": ["#   #", " # # ", "  #  ", "  #  ", "  #  "],
+    "K": ["#  # ", "# #  ", "##   ", "# #  ", "#  # "],
+    "E": ["#####", "#    ", "#### ", "#    ", "#####"],
+    "L": ["#    ", "#    ", "#    ", "#    ", "#####"],
+    "I": ["#####", "  #  ", "  #  ", "  #  ", "#####"],
+    "R": ["#### ", "#   #", "#### ", "#  # ", "#   #"],
+    " ": ["  ", "  ", "  ", "  ", "  "],
+}
 
 
-def opening_frames(width: int, height: int) -> list[list[str]]:
-    """Apertura ASCII: teschio e chiavetta Coges 3D che ruotano, titolo centrato."""
+def big_title_ascii_rows(text: str) -> list[str]:
+    rows = ["", "", "", "", ""]
+    for ch in text.upper():
+        glyph = _ASCII_BIG.get(ch, ["#####", "#   #", "#   #", "#   #", "#####"])
+        for i in range(5):
+            rows[i] += glyph[i] + " "
+    return [r.rstrip() for r in rows]
+
+
+def big_title_ascii_ansi(
+    text: str,
+    tick: int = 0,
+    colors: list[int] | None = None,
+    shine: int | None = None,
+    reveal: int | None = None,
+) -> list[str]:
+    colors = colors or P_FIRE
+    rows = big_title_ascii_rows(text)
+    maxw = max((len(r) for r in rows), default=0)
+    center = maxw / 2.0
+    out: list[str] = []
+    for y, row in enumerate(rows):
+        row = row.ljust(maxw)
+        buf: list[str] = []
+        for x, ch in enumerate(row):
+            if reveal is not None and abs(x - center) > reveal:
+                buf.append(" ")
+                continue
+            if ch == " ":
+                buf.append(" ")
+                continue
+            if shine is not None and abs(x - shine) <= 2:
+                col = 231
+            elif shine is not None and abs(x - shine) <= 5:
+                col = 203
+            elif shine is not None and abs(x - shine) <= 8:
+                col = 196
+            else:
+                col = colors[(x + y * 2 + tick) % len(colors)]
+            buf.append(f"{fg(col)}{BOLD}{ch}{RESET}")
+        out.append("".join(buf))
+    return out
+
+
+def opening_frame(width: int, height: int, tick: int = 0) -> list[str]:
+    """Schermata di apertura persistente: chiavetta Coges 3D ASCII che ruota e titolo grande."""
     w = max(40, width)
     h = max(12, height)
-    obj_w = max(26, min(38, (w - 10) // 2))
-    gap = 4 if w >= 80 else 2
-    obj_h = max(9, min(16, h - 9))
-    title = "+==[  M Y K E Y   K I L L E R  ]==+"
-    rule = "+---*---*---*---*---*---*---*---+"
-    frames: list[list[str]] = []
-    for step in range(OPENING_FRAME_COUNT):
-        angle = math.tau * step / max(1, OPENING_FRAME_COUNT - 1)
-        skull = render_ascii_skull(angle, obj_w, obj_h)
-        key = render_ascii_coges_key(-angle, obj_w, obj_h)
-        content: list[str] = []
-        for left, right in zip(skull, key):
-            content.append(left + " " * gap + right)
-        cap_l = "S K U L L".center(obj_w)
-        cap_r = "C O G E S   K E Y".center(obj_w)
-        content.append(f"{fg(160)}{cap_l}{' ' * gap}{cap_r}{RESET}")
+    obj_w = max(28, min(46, w - 16))
+    obj_h = max(7, min(17, h - 10))
+    angle = math.tau * (tick % 48) / 48.0
+    key = render_ascii_coges_key(angle, obj_w, obj_h)
+    content: list[str] = list(key)
+    content.append("")
+    title = "MYKEY KILLER"
+    title_w = max((len(r) for r in big_title_ascii_rows(title)), default=1)
+    if tick < 14:
+        frac = (tick + 1) / 14.0
+        radius = max(1, int((title_w / 2 + 1) * frac))
+        shine = None
+    else:
+        radius = None
+        shine = ((tick - 14) * 5) % (title_w + 16) - 8
+    content.extend(big_title_ascii_ansi(title, tick=tick, colors=P_FIRE, shine=shine, reveal=radius))
+    content.append(gradient_text("SRIX4K / ST25TB04K  //  COGES MYKEY TOOLKIT", P_BLUE, phase=tick // 2, bold=False))
+    content.append(gradient_text("fatto da eli6  //  by eli6", P_MAGENTA, phase=tick // 2, bold=True))
+    content.append("")
+    if tick >= 14:
+        pulse = (tick // 3) % 2 == 0
+        left = ">>" if pulse else " >"
+        right = "<<" if pulse else "< "
+        prompt = f"{left}  PREMI INVIO PER APRIRE  {right}"
+        content.append(gradient_text(prompt, P_WHITE if pulse else P_MAGENTA, phase=tick // 2, bold=True))
+    else:
         content.append("")
-        frac = min(1.0, (step + 1) / 16.0)
-        radius = max(1, int((len(title) / 2 + 1) * frac))
-        content.append(_opening_title_line(title, radius))
-        if frac >= 0.45:
-            length = max(1, int(len(rule) * min(1.0, (frac - 0.45) / 0.55)))
-            start = max(0, (len(rule) - length) // 2)
-            content.append(f"{fg(203)}{BOLD}{rule[start:start + length]}{RESET}")
-        else:
-            content.append("")
-        if step >= 8:
-            content.append(gradient_text("SRIX4K / ST25TB04K  //  COGES MYKEY TOOLKIT", P_BLUE, phase=0, bold=False))
-        if step >= 14:
-            content.append(gradient_text("fatto da eli6  //  by eli6", P_MAGENTA, phase=0, bold=True))
-        if step >= 22:
-            content.append(gradient_text("[  MYKEY KILLER  ]", P_WHITE, phase=0, bold=False))
-        frames.append(_frame_from_content(content, w, h))
-    return frames
+    return _frame_from_content(content, w, h)
+
+
+def opening_frames(width: int, height: int, count: int | None = None) -> list[list[str]]:
+    n = OPENING_FRAME_COUNT if count is None else max(1, int(count))
+    return [opening_frame(width, height, i) for i in range(n)]
 
 
 SPLASH_FRAME_COUNT = OPENING_FRAME_COUNT

@@ -103,14 +103,11 @@ def test_tui_art_logo_and_key():
     assert len(key3d) == 12 and all(vis_len(x) <= 40 for x in key3d)
     assert "\n".join(strip_ansi(x) for x in key3d).strip()
     assert tui.art.render_key3d(0.7, 40, 12) != key3d
-    ascii_skull = tui.art.render_ascii_skull(0.0, 34, 14)
     ascii_key = tui.art.render_ascii_coges_key(0.0, 34, 14)
-    assert len(ascii_skull) == 14 and all(vis_len(x) <= 34 for x in ascii_skull)
     assert len(ascii_key) == 14 and all(vis_len(x) <= 34 for x in ascii_key)
-    assert tui.art.render_ascii_skull(0.8, 34, 14) != ascii_skull
     assert tui.art.render_ascii_coges_key(0.8, 34, 14) != ascii_key
-    skull = tui.art.render_skull(0)
-    assert skull and "█" in strip_ansi("\n".join(skull))
+    assert not hasattr(tui.art, "render_ascii_skull")
+    assert not hasattr(tui.art, "render_skull")
     hdr = tui.art.launcher_header(3, 100)
     assert any("█" in strip_ansi(x) or "▄" in strip_ansi(x) for x in hdr)
     glitched = tui.art.glitch(key, 9)
@@ -126,16 +123,20 @@ def test_tui_opening_frames_sizes():
             assert all(vis_len(x) <= w for x in fr)
             assert "\ufffd" not in "\n".join(fr)
     final = "\n".join(strip_ansi(x) for x in tui.art.opening_frames(116, 34)[-1])
-    assert "+==[  M Y K E Y   K I L L E R  ]==+" in final
     assert "SRIX4K / ST25TB04K" in final
     assert "fatto da eli6" in final and "by eli6" in final
-    assert "S K U L L" in final and "C O G E S   K E Y" in final
+    assert "PREMI INVIO PER APRIRE" in final
+    assert "S K U L L" not in final and "C O G E S   K E Y" not in final
     assert all(ord(ch) < 128 for ch in final)
+    title_rows = tui.art.big_title_ascii_rows("MYKEY KILLER")
+    assert all(row in final for row in title_rows)
     first = "\n".join(strip_ansi(x) for x in tui.art.opening_frames(80, 24)[0])
     final_80 = "\n".join(strip_ansi(x) for x in tui.art.opening_frames(80, 24)[-1])
-    assert "S K U L L" in first and "C O G E S   K E Y" in first
     assert first != final_80
-    assert "M Y K E Y" in final
+    assert "PREMI INVIO PER APRIRE" not in first
+    assert "PREMI INVIO PER APRIRE" in final_80
+    assert tui.art.opening_frame(80, 24, 0) != tui.art.opening_frame(80, 24, 8)
+    assert tui.art.opening_frame(80, 24, 8) != tui.art.opening_frame(80, 24, 16)
 
 
 def test_tui_loading_frames_sizes():
@@ -155,10 +156,21 @@ def test_tui_centered_layouts():
         opening = tui.art.opening_frames(w, h)[-1]
         for line in opening:
             plain = strip_ansi(line)
-            if any(key in plain for key in ("+==[", "fatto da eli6", "SRIX4K / ST25TB04K", "[  MYKEY KILLER  ]")):
+            if any(key in plain for key in ("fatto da eli6", "SRIX4K / ST25TB04K", "PREMI INVIO PER APRIRE", *tui.art.big_title_ascii_rows("MYKEY KILLER"))):
                 lead = len(plain) - len(plain.lstrip())
                 trail = len(plain) - len(plain.rstrip())
                 assert abs(lead - trail) <= 1, (w, h, lead, trail, plain)
+        key_lines = [
+            strip_ansi(x)
+            for x in tui.art.render_ascii_coges_key(0.0, 46, 14)
+            if strip_ansi(x).strip()
+        ]
+        if key_lines:
+            cols = [len(ln) - len(ln.lstrip()) for ln in key_lines]
+            right = [len(ln) - len(ln.rstrip()) for ln in key_lines]
+            left_edge = min(cols)
+            right_edge = min(right)
+            assert abs(left_edge - right_edge) <= 1
         for frame in (tui.art.loading_frames(w, h)[-1], launcher.render_launcher(0, w, h)):
             for line in frame:
                 plain = strip_ansi(line)
@@ -175,8 +187,17 @@ def test_tui_opening_skip_space():
 
     term = AnimTerm(80, 24)
     keys = ScriptedKeys([" "])
-    assert launcher.play_opening(term, keys, animate=True, delay=0.0) is True
+    assert launcher.play_opening(term, keys, animate=True, delay=0.0) == "open"
     assert len(term.frames) < tui.art.OPENING_FRAME_COUNT
+    assert "PREMI INVIO PER APRIRE" not in term.last
+    term_enter = AnimTerm(80, 24)
+    assert launcher.play_opening(term_enter, ScriptedKeys(["enter"]), animate=True, delay=0.0) == "open"
+    assert len(term_enter.frames) == 1
+    term_prompt = AnimTerm(80, 24)
+    assert launcher.play_opening(term_prompt, ScriptedKeys(["x"] * 14 + ["enter"]), animate=True, delay=0.0) == "open"
+    assert "PREMI INVIO PER APRIRE" in term_prompt.last
+    term_quit = AnimTerm(80, 24)
+    assert launcher.play_opening(term_quit, ScriptedKeys(["esc"]), animate=True, delay=0.0) == "quit"
     term2 = AnimTerm(80, 24)
     assert launcher.play_loading(term2, ScriptedKeys([" "]), animate=True, delay=0.0) is True
     assert len(term2.frames) < tui.art.LOADING_FRAME_COUNT
@@ -805,6 +826,21 @@ def test_select_mode_static():
     assert launcher.select_mode(term, ScriptedKeys(["down", "enter"])) == "selftest"
     assert len(term.frames) == 2
     assert term.active is False
+
+
+def test_select_mode_animated():
+    class AnimTerm(FakeTerminal):
+        animated = True
+
+    term = AnimTerm(100, 26)
+    assert launcher.select_mode(term, ScriptedKeys(["down", "enter"])) == "selftest"
+    assert len(term.frames) == 2
+    assert term.frames[0] != term.frames[1]
+    assert "TUI" in term.frames[0] and "Self-test" in term.frames[0] and "Esci" in term.frames[0]
+    assert term.active is False
+    term_quit = AnimTerm(100, 26)
+    assert launcher.select_mode(term_quit, ScriptedKeys(["esc"])) == "quit"
+    assert term_quit.active is False
 
 
 def test_run_interactive_flow(monkeypatch):
