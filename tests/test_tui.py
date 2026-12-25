@@ -103,6 +103,12 @@ def test_tui_art_logo_and_key():
     assert len(key3d) == 12 and all(vis_len(x) <= 40 for x in key3d)
     assert "\n".join(strip_ansi(x) for x in key3d).strip()
     assert tui.art.render_key3d(0.7, 40, 12) != key3d
+    ascii_skull = tui.art.render_ascii_skull(0.0, 34, 14)
+    ascii_key = tui.art.render_ascii_coges_key(0.0, 34, 14)
+    assert len(ascii_skull) == 14 and all(vis_len(x) <= 34 for x in ascii_skull)
+    assert len(ascii_key) == 14 and all(vis_len(x) <= 34 for x in ascii_key)
+    assert tui.art.render_ascii_skull(0.8, 34, 14) != ascii_skull
+    assert tui.art.render_ascii_coges_key(0.8, 34, 14) != ascii_key
     skull = tui.art.render_skull(0)
     assert skull and "█" in strip_ansi("\n".join(skull))
     hdr = tui.art.launcher_header(3, 100)
@@ -120,12 +126,14 @@ def test_tui_opening_frames_sizes():
             assert all(vis_len(x) <= w for x in fr)
             assert "\ufffd" not in "\n".join(fr)
     final = "\n".join(strip_ansi(x) for x in tui.art.opening_frames(116, 34)[-1])
-    assert "M Y K E Y   K I L L E R" in final
+    assert "+==[  M Y K E Y   K I L L E R  ]==+" in final
     assert "SRIX4K / ST25TB04K" in final
     assert "fatto da eli6" in final and "by eli6" in final
+    assert "S K U L L" in final and "C O G E S   K E Y" in final
+    assert all(ord(ch) < 128 for ch in final)
     first = "\n".join(strip_ansi(x) for x in tui.art.opening_frames(80, 24)[0])
     final_80 = "\n".join(strip_ansi(x) for x in tui.art.opening_frames(80, 24)[-1])
-    assert "· ─── ✦ ─── ·" in first
+    assert "S K U L L" in first and "C O G E S   K E Y" in first
     assert first != final_80
     assert "M Y K E Y" in final
 
@@ -144,12 +152,14 @@ def test_tui_loading_frames_sizes():
 
 def test_tui_centered_layouts():
     for w, h in ((80, 24), (116, 34)):
-        frames = [
-            tui.art.opening_frames(w, h)[-1],
-            tui.art.loading_frames(w, h)[-1],
-            launcher.render_launcher(0, w, h),
-        ]
-        for frame in frames:
+        opening = tui.art.opening_frames(w, h)[-1]
+        for line in opening:
+            plain = strip_ansi(line)
+            if any(key in plain for key in ("+==[", "fatto da eli6", "SRIX4K / ST25TB04K", "[  MYKEY KILLER  ]")):
+                lead = len(plain) - len(plain.lstrip())
+                trail = len(plain) - len(plain.rstrip())
+                assert abs(lead - trail) <= 1, (w, h, lead, trail, plain)
+        for frame in (tui.art.loading_frames(w, h)[-1], launcher.render_launcher(0, w, h)):
             for line in frame:
                 plain = strip_ansi(line)
                 if not plain.strip():
