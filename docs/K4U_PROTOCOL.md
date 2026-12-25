@@ -83,3 +83,11 @@ lettura/scrittura dei record del supporto.
   (o nel modulo Flex Reader con crittografia).
 - Per decodificare il formato dei frame completi (intestazione/checksum) servono una cattura
   seriale RS232 K4U<->PC o un dump del firmware del K4U / del lettore Flex Reader.
+
+## Vedi anche: protocollo CRTX e firmware CFU/CSE
+
+Il protocollo CRTX di `FlashManager` (comandi `0xAB/0x01/0x02/0x03/0x00/0xAC`, frame
+`03 cmd len payload xor`, mappa blocchi flash, formato `.cfu` e cifratura `.cse`) e' descritto
+in `docs/CRTX_PROTOCOL.md`. Non va confuso con il protocollo K4U/KeyDBasePlus di questo
+documento: CRTX e' il canale di programmazione firmware dei dispositivi Coges compatibili
+(es. validatori Lithos/Eureka), mentre K4U Analyzer usa i comandi ASCII sopra.
