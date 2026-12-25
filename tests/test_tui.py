@@ -120,13 +120,14 @@ def test_tui_opening_frames_sizes():
             assert all(vis_len(x) <= w for x in fr)
             assert "\ufffd" not in "\n".join(fr)
     final = "\n".join(strip_ansi(x) for x in tui.art.opening_frames(116, 34)[-1])
+    assert "M Y K E Y   K I L L E R" in final
     assert "SRIX4K / ST25TB04K" in final
     assert "fatto da eli6" in final and "by eli6" in final
     first = "\n".join(strip_ansi(x) for x in tui.art.opening_frames(80, 24)[0])
     final_80 = "\n".join(strip_ansi(x) for x in tui.art.opening_frames(80, 24)[-1])
-    assert "SYSTEM BOOT" in first
+    assert "· ─── ✦ ─── ·" in first
     assert first != final_80
-    assert "█" in final
+    assert "M Y K E Y" in final
 
 
 def test_tui_loading_frames_sizes():
@@ -139,6 +140,23 @@ def test_tui_loading_frames_sizes():
             assert "\ufffd" not in "\n".join(fr)
     text = "\n".join(strip_ansi(x) for x in tui.art.loading_frames(80, 24)[-1])
     assert "MYKEY KILLER" in text and "100%" in text and "SPACE per saltare" in text
+
+
+def test_tui_centered_layouts():
+    for w, h in ((80, 24), (116, 34)):
+        frames = [
+            tui.art.opening_frames(w, h)[-1],
+            tui.art.loading_frames(w, h)[-1],
+            launcher.render_launcher(0, w, h),
+        ]
+        for frame in frames:
+            for line in frame:
+                plain = strip_ansi(line)
+                if not plain.strip():
+                    continue
+                lead = len(plain) - len(plain.lstrip())
+                trail = len(plain) - len(plain.rstrip())
+                assert abs(lead - trail) <= 1, (w, h, lead, trail, plain)
 
 
 def test_tui_opening_skip_space():
@@ -165,20 +183,19 @@ def test_tui_splash_and_tick_animation(tmp_path):
     b = app0.render(tick=5)
     assert len(a) == len(b) == 30
     assert all(vis_len(x) == 108 for x in a)
-    assert a != b
+    assert a == b
 
 
-def test_tui_anim_flag_env(monkeypatch):
+def test_tui_static_default_no_continuous_animation():
     term = FakeTerminal()
     term.animated = True
-    monkeypatch.setenv("MYKEY_KILLER_NO_ANIM", "1")
-    assert TuiApp(term, ScriptedKeys([])).animate is False
-    monkeypatch.delenv("MYKEY_KILLER_NO_ANIM")
-    monkeypatch.setenv("MYKEY_STUDIO_NO_ANIM", "1")
-    assert TuiApp(term, ScriptedKeys([])).animate is False
-    monkeypatch.delenv("MYKEY_STUDIO_NO_ANIM")
-    assert TuiApp(term, ScriptedKeys([])).animate is True
-    assert TuiApp(FakeTerminal(), ScriptedKeys([])).animate is False
+    app = TuiApp(term, ScriptedKeys([]))
+    assert app.animate is False
+    assert TuiApp(term, ScriptedKeys([]), animate=True).animate is True
+    app0 = TuiApp(FakeTerminal(108, 30), ScriptedKeys([]))
+    a = app0.render(tick=0)
+    b = app0.render(tick=7)
+    assert a == b
 
 
 def test_parse_eur_text():
@@ -745,7 +762,8 @@ def test_render_launcher():
     assert any("TUI" in x for x in small)
     big = [strip_ansi(x) for x in launcher.render_launcher(1, 110, 34, tick=5)]
     assert len(big) == 34 and all(len(x) <= 110 for x in big)
-    assert any("█" in x or "▄" in x for x in big)
+    assert any("MYKEY KILLER" in x for x in big)
+    assert any("═" in x for x in big)
 
 
 def test_launcher_modes_no_classic():
@@ -772,24 +790,11 @@ def test_select_mode_scripted():
     assert term.active is False
 
 
-def test_select_mode_animated_poll():
-    class AnimTerm(FakeTerminal):
-        animated = True
-
-    class PollKeys:
-        def __init__(self):
-            self.seq = ["down", None, None, "enter"]
-
-        def poll_key(self, timeout=0.1):
-            return self.seq.pop(0) if self.seq else None
-
-        def read_key(self):
-            raise AssertionError("non deve usare read_key")
-
-    term = AnimTerm(100, 26)
-    term.animated = True
-    assert launcher.select_mode(term, PollKeys()) == "selftest"
-    assert len(term.frames) >= 4
+def test_select_mode_static():
+    term = FakeTerminal(100, 26)
+    assert launcher.select_mode(term, ScriptedKeys(["down", "enter"])) == "selftest"
+    assert len(term.frames) == 2
+    assert term.active is False
 
 
 def test_run_interactive_flow(monkeypatch):

@@ -517,13 +517,17 @@ def center_lines(lines: list[str], width: int, height: int | None = None) -> lis
 
 
 def _frame_from_content(content: list[str], width: int, height: int) -> list[str]:
-    lines = [fit_ansi(line, width) for line in content]
+    lines: list[str] = []
+    for line in content:
+        if vis_len(line) < width:
+            line = center_line(line, width)
+        lines.append(fit_ansi(line, width))
     if len(lines) > height:
         lines = lines[:height]
     if len(lines) < height:
         pad_top = (height - len(lines)) // 2
         lines = [" " * width] * pad_top + lines + [" " * width] * (height - len(lines) - pad_top)
-    return [fit_ansi(center_line(line, width), width) if vis_len(line) < width else fit_ansi(line, width) for line in lines[:height]]
+    return [fit_ansi(line, width) for line in lines[:height]]
 
 
 # ------------------------------------------------------------------ box animato
@@ -536,37 +540,23 @@ def frame_box(
     border_colors: list[int] | None = None,
     title: str = "",
 ) -> list[str]:
-    """Box a doppia cornice con bordo animato; ritorna esattamente 'height' righe <= width."""
+    """Box a cornice statica; ritorna esattamente 'height' righe <= width."""
     border_colors = border_colors or P_CYAN
     w = max(20, min(width, 120))
     h = max(5, height)
     inner = w - 2
-    top = ["═"] * inner
-    shine = (tick * 3) % max(1, inner)
-    top_chars: list[str] = []
-    for i, ch in enumerate(top):
-        d = abs(i - shine)
-        col = 231 if d <= 2 else (203 if d <= 5 else border_colors[(i + tick) % len(border_colors)])
-        top_chars.append(f"{fg(col)}{BOLD}{ch}{RESET}")
-    label = f"┤ {title} ├" if title else ""
-    if label and vis_len(label) <= inner:
+    edge = border_colors[0]
+    top = "═" * inner
+    if title and vis_len(title) + 6 <= inner:
+        label = f"┤ {title} ├"
         start = max(2, (inner - vis_len(label)) // 2)
-        raw = "═" * inner
-        raw = raw[:start] + label + raw[start + vis_len(label):]
-        top_chars = []
-        for i, ch in enumerate(raw):
-            d = abs(i - shine)
-            col = 231 if d <= 2 else (203 if d <= 5 else border_colors[(i + tick) % len(border_colors)])
-            top_chars.append(f"{fg(col)}{BOLD}{ch}{RESET}")
-    corner_l = f"{fg(border_colors[tick % len(border_colors)])}{BOLD}╔{RESET}"
-    corner_r = f"{fg(border_colors[(tick + 1) % len(border_colors)])}{BOLD}╗{RESET}"
-    corner_bl = f"{fg(border_colors[(tick + 2) % len(border_colors)])}{BOLD}╚{RESET}"
-    corner_br = f"{fg(border_colors[(tick + 3) % len(border_colors)])}{BOLD}╝{RESET}"
-    bottom = f"{fg(border_colors[(tick + 1) % len(border_colors)])}{BOLD}{'═' * inner}{RESET}"
-    lines: list[str] = [corner_l + "".join(top_chars) + corner_r]
+        top = top[:start] + label + top[start + vis_len(label):]
+    top_line = f"{fg(203)}{BOLD}╔{RESET}{fg(edge)}{BOLD}{top}{RESET}{fg(203)}{BOLD}╗{RESET}"
+    bottom = f"{fg(203)}{BOLD}╚{RESET}{fg(edge)}{BOLD}{'═' * inner}{RESET}{fg(203)}{BOLD}╝{RESET}"
+    lines: list[str] = [top_line]
     body_h = h - 2
-    side_l = f"{fg(border_colors[(tick + 2) % len(border_colors)])}║{RESET}"
-    side_r = f"{fg(border_colors[(tick + 3) % len(border_colors)])}║{RESET}"
+    side_l = f"{fg(edge)}║{RESET}"
+    side_r = f"{fg(edge)}║{RESET}"
     for i in range(body_h):
         src = content[i] if i < len(content) else ""
         width_vis = vis_len(src)
@@ -576,14 +566,14 @@ def frame_box(
         pad_left = max(0, (inner - width_vis) // 2)
         pad_right = inner - width_vis - pad_left
         lines.append(side_l + " " * pad_left + src + " " * pad_right + side_r)
-    lines.append(corner_bl + bottom + corner_br)
+    lines.append(bottom)
     return lines
 
 
 # ------------------------------------------------------------------ apertura / caricamento
 
-OPENING_FRAME_COUNT = 40
-OPENING_DELAY = 0.095
+OPENING_FRAME_COUNT = 30
+OPENING_DELAY = 0.085
 
 LOADING_FRAME_COUNT = 28
 LOADING_DELAY = 0.095
@@ -597,51 +587,52 @@ LOADING_STEPS = [
 ]
 
 
+def _opening_title_line(text: str, radius: int) -> str:
+    """Rivela il titolo dal centro usando lettere e simboli reali."""
+    center = len(text) / 2.0
+    buf: list[str] = []
+    for i, ch in enumerate(text):
+        if abs(i - center) > radius or ch == " ":
+            buf.append(" ")
+            continue
+        col = P_FIRE[(i // 2) % len(P_FIRE)]
+        if abs(i - center) <= 1:
+            col = 231
+        buf.append(f"{fg(col)}{BOLD}{ch}{RESET}")
+    return "".join(buf)
+
+
 def opening_frames(width: int, height: int) -> list[list[str]]:
-    """Frame dell'animazione di apertura MyKey Killer (centro -> esterno, chiavetta 3D)."""
+    """Apertura minimale: titolo in lettere reali rivelato dal centro, nessun 3D."""
     w = max(40, width)
     h = max(12, height)
-    compact = w < 96 or h < 30
-    key_cols = max(24, min(48, w - 20)) if compact else max(36, min(64, w - 24))
-    key_rows = max(6, min(10, h - 13)) if compact else max(9, min(15, h - 11))
-    title_text = APP_NAME.upper()
-    title_w = max((len(r) for r in big_title(title_text)), default=1)
+    title = "✦  M Y K E Y   K I L L E R  ✦"
+    rule = "· ─── ✦ ─── ·"
     frames: list[list[str]] = []
     for step in range(OPENING_FRAME_COUNT):
         content: list[str] = []
-        if step < 5:
-            radius = max(2, int((title_w / 2 + 2) * ((step + 1) / 5)))
-            pulse = "·  ∙  •  ●  ◉  ◎  ◉  ●  •  ∙  ·"
-            content.append(gradient_text(pulse, P_FIRE, phase=step, bold=True))
+        if step < 2:
+            content.append(gradient_text(rule, P_FIRE, phase=0, bold=True))
             content.append("")
-            content.extend(big_title_ansi(title_text, tick=step, colors=P_FIRE, style="dots", reveal=radius))
             content.append("")
-            content.append(gradient_text("MYKEY KILLER // SYSTEM BOOT", P_MAGENTA, phase=step, bold=False))
         else:
-            rot_step = step - 5
-            if rot_step <= 23:
-                angle = (rot_step / 23.0) * math.tau
+            frac = min(1.0, (step - 1) / 14.0)
+            radius = max(1, int((len(title) / 2 + 1) * frac))
+            content.append(_opening_title_line(title, radius))
+            if frac >= 0.5:
+                length = max(1, int(len(rule) * min(1.0, (frac - 0.5) * 2.0)))
+                start = max(0, (len(rule) - length) // 2)
+                content.append(" " * start + f"{fg(203)}{BOLD}{rule[start:start + length]}{RESET}")
             else:
-                angle = math.sin((rot_step - 23) * 0.35) * 0.16
-            content.extend(render_key3d(angle, key_cols, key_rows))
-            content.append("")
-            if step < 19:
-                frac = (step - 4) / 15.0
-                radius = max(1, int((title_w / 2 + 2) * frac))
-                style = "shade" if step < 13 else "hash"
-                content.extend(big_title_ansi(title_text, tick=step, colors=P_FIRE, style=style, reveal=radius, shine=int(frac * title_w)))
-            else:
-                shine = ((step - 19) * 7) % (title_w + 16) - 8
-                style = "hash" if step < 23 else "solid"
-                content.extend(big_title_ansi(title_text, tick=step, colors=P_FIRE, shine=shine, style=style))
-            content.append("")
-            if step >= 11:
-                content.append(gradient_text("SRIX4K / ST25TB04K · COGES MYKEY TOOLKIT", P_WHITE, phase=step, bold=False))
-            if step >= 18:
-                content.append(gradient_text("fatto da eli6  ·  by eli6", P_MAGENTA, phase=step, bold=True))
-            if step >= 27 and compact:
                 content.append("")
-                content.append(gradient_text("● SYSTEM ONLINE", P_CYAN, phase=step, bold=False))
+        content.append("")
+        if step >= 8:
+            content.append(gradient_text("SRIX4K / ST25TB04K  ·  COGES MYKEY TOOLKIT", P_BLUE, phase=0, bold=False))
+        if step >= 14:
+            content.append(gradient_text("fatto da eli6  ·  by eli6", P_MAGENTA, phase=0, bold=True))
+        if step >= 20:
+            content.append("")
+            content.append(gradient_text("◇  MYKEY KILLER  ◇", P_WHITE, phase=0, bold=False))
         frames.append(_frame_from_content(content, w, h))
     return frames
 
@@ -662,7 +653,7 @@ def _loading_step_index(pct: int) -> int:
 
 
 def loading_frames(width: int, height: int) -> list[list[str]]:
-    """Frame della schermata di caricamento (barra, percentuale, step realistici)."""
+    """Schermata di caricamento centrata: barra, percentuale, step realistici."""
     w = max(40, width)
     h = max(12, height)
     frames: list[list[str]] = []
@@ -670,20 +661,19 @@ def loading_frames(width: int, height: int) -> list[list[str]]:
         prog = step / max(1, LOADING_FRAME_COUNT - 1)
         pct = round(prog * 100)
         idx = _loading_step_index(pct)
-        bw = max(44, min(w - 2, 86))
+        bw = max(48, min(w - 8, 72))
         bh = max(10, min(h, 19))
         inner = bw - 4
         content: list[str] = []
-        content.append(gradient_text(APP_NAME.upper(), P_FIRE, phase=step, bold=True))
-        content.append(gradient_text("SRIX4K / ST25TB04K · COGES MYKEY TOOLKIT", P_BLUE, phase=step, bold=False))
+        content.append(gradient_text(APP_NAME.upper(), P_FIRE, phase=0, bold=True))
+        content.append(gradient_text("SRIX4K / ST25TB04K · COGES MYKEY TOOLKIT", P_BLUE, phase=0, bold=False))
         content.append("")
-        bar_w = max(20, min(54, inner - 9))
+        bar_w = max(20, min(48, inner - 9))
         filled = round(bar_w * pct / 100.0)
         bar = "█" * filled + "░" * (bar_w - filled)
-        content.append(f"{fg(203)}{BOLD}▸ {RESET}{gradient_text(bar, P_FIRE, phase=step)}{RESET} {fg(231)}{BOLD}{pct:3d}%{RESET}")
+        content.append(f"{fg(203)}{BOLD}▸ {RESET}{gradient_text(bar, P_FIRE, phase=0)}{RESET} {fg(231)}{BOLD}{pct:3d}%{RESET}")
         content.append("")
-        spin = "◐◓◑◒"[step % 4]
-        content.append(f"{fg(203)}{BOLD}{spin} {RESET}{fg(252)} {LOADING_STEPS[idx]}...{RESET}")
+        content.append(f"{fg(203)}{BOLD}◈ {RESET}{fg(252)} {LOADING_STEPS[idx]}...{RESET}")
         content.append("")
         for j, name in enumerate(LOADING_STEPS):
             if j < idx:
@@ -695,7 +685,7 @@ def loading_frames(width: int, height: int) -> list[list[str]]:
         if bh >= 17:
             content.append("")
             content.append(f"{fg(244)}SPACE per saltare{RESET}")
-        lines = frame_box(content, bw, bh, tick=step, border_colors=P_FIRE, title=f"{APP_NAME.upper()} · CARICAMENTO")
+        lines = frame_box(content, bw, bh, border_colors=P_FIRE, title=f"{APP_NAME.upper()} · CARICAMENTO")
         frames.append(_frame_from_content(lines, w, h))
     return frames
 

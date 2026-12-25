@@ -452,11 +452,7 @@ class TuiApp:
         self._progress_note = ""
         self.tick = 0
         if animate is None:
-            disabled = any(
-                os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
-                for name in ("MYKEY_KILLER_NO_ANIM", "MYKEY_STUDIO_NO_ANIM")
-            )
-            animate = bool(getattr(term, "animated", False)) and not disabled
+            animate = False
         self.animate = bool(animate)
         self.menu = self._build_menu()
         self.flat: list[MenuItem] = [it for _sec, items in self.menu for it in items]
@@ -522,7 +518,7 @@ class TuiApp:
     # ---- frame helpers ----
     def _bar(self, title: str, right: str = "", color: str = C_CYAN) -> str:
         w, _ = self.term.size()
-        icon = art.gradient_text("◆", art.P_CYAN, phase=self.tick, bold=True)
+        icon = art.gradient_text("◆", art.P_CYAN, phase=0, bold=True)
         left = f" {icon} {color}{BOLD}{title}{RESET}"
         r = f"{right} "
         pad = max(1, w - vis_len(left) - vis_len(r))
@@ -549,34 +545,18 @@ class TuiApp:
     @staticmethod
     def _border_line(w: int, tick: int, corners: tuple[str, str], glyph: str = "═", dots: str = "") -> str:
         inner = max(1, w - 2)
-        pos = (tick * 3) % inner
-        chars: list[str] = []
-        for i in range(inner):
-            d = abs(i - pos)
-            if d <= 2:
-                col = 231
-            elif d <= 5:
-                col = 159
-            else:
-                col = C_ACCENT[(i // 4 + tick // 2) % len(C_ACCENT)]
-            chars.append(f"{fg(col)}{BOLD}{glyph}{RESET}")
-        body = "".join(chars)
-        if dots:
+        raw = glyph * inner
+        if dots and vis_len(dots) <= inner:
             start = max(2, (inner - vis_len(dots)) // 2)
-            raw = glyph * inner
             raw = raw[:start] + dots + raw[start + vis_len(dots):]
-            body = "".join(
-                f"{fg(231 if abs(i - pos) <= 2 else C_ACCENT[(i // 4 + tick // 2) % len(C_ACCENT)])}{BOLD}{ch}{RESET}"
-                for i, ch in enumerate(raw)
-            )
-        return f"{fg(196)}{BOLD}{corners[0]}{RESET}{body}{fg(203)}{BOLD}{corners[1]}{RESET}"
+        body = "".join(f"{fg(160)}{BOLD}{ch}{RESET}" for ch in raw)
+        return f"{fg(203)}{BOLD}{corners[0]}{RESET}{body}{fg(203)}{BOLD}{corners[1]}{RESET}"
 
     def _header(self, w: int, tick: int = 0) -> list[str]:
         top = self._border_line(w, tick, ("╔", "╗"), "═", dots=f" ◢ {APP_NAME.upper()} ◣ · {BRAND} ")
         brand = f"◆ {APP_NAME.upper()} {VERSION}"
-        grad = art.gradient_text(brand, art.P_FIRE, phase=tick)
-        spin = "◐◓◑◒"[tick % 4]
-        right_txt = f"{spin} SRIX4K · ST25TB04K · ISO/IEC 14443-B"
+        grad = art.gradient_text(brand, art.P_FIRE, phase=0)
+        right_txt = "◆ SRIX4K · ST25TB04K · ISO/IEC 14443-B"
         pad1 = max(1, w - 2 - vis_len(grad) - vis_len(right_txt) - 2)
         row1 = f" {grad}{' ' * pad1}{C_DIM}{right_txt}{RESET} "
         if w < 96:
@@ -589,8 +569,8 @@ class TuiApp:
         bottom = self._border_line(w, tick + 2, ("╚", "╝"), "═", dots=" ◈ ◈ ◈ ")
         return [
             top,
-            f"{fg(203)}║{RESET}{fit(row1, w - 2)}{fg(203)}║{RESET}",
-            f"{fg(203)}║{RESET}{fit(row2, w - 2)}{fg(203)}║{RESET}",
+            f"{fg(160)}║{RESET}{fit(row1, w - 2)}{fg(160)}║{RESET}",
+            f"{fg(160)}║{RESET}{fit(row2, w - 2)}{fg(160)}║{RESET}",
             bottom,
         ]
 
@@ -600,8 +580,7 @@ class TuiApp:
             level, msg = self.toast
             color = {"error": C_RED, "warn": C_YEL, "ok": C_GREEN}.get(level, C_CYAN2)
             icon = {"error": "✖", "warn": "▲", "ok": "✔"}.get(level, "◆")
-            beat = BOLD if (tick // 2) % 2 == 0 else ""
-            line = f" {color}{beat}{icon} {msg}{RESET}"
+            line = f" {color}{BOLD}{icon} {msg}{RESET}"
         else:
             if w < 96:
                 hints = [("↑↓", "naviga"), ("Invio", "esegui"), ("Z", "wizard"), ("?", "guida"), ("Q", "esci")]
@@ -613,7 +592,7 @@ class TuiApp:
                 ]
             sep_dot = f"{C_DIM}·{RESET}"
             line = " " + f" {sep_dot} ".join(
-                f"{pulse_color(i, tick)}{BOLD}{k}{RESET} {C_TEXT}{v}{RESET}" for i, (k, v) in enumerate(hints)
+                f"{C_RED}{BOLD}{k}{RESET} {C_TEXT}{v}{RESET}" for k, v in hints
             )
         return [sep, fit(line, w)]
 
@@ -633,12 +612,11 @@ class TuiApp:
         return "connetti (C) o dump (F)"
 
     def _status_lines(self, tick: int = 0) -> list[str]:
-        spin = "◐◓◑◒"[tick % 4]
         if self.backend is not None:
             backend = (
                 f"{C_GREEN}{BOLD}● ONLINE{RESET} {C_DIM}·{RESET} "
                 f"{C_CYAN2}{BOLD}{self.backend_kind or self.backend.name}{RESET}"
-                f"{(' · ' + self.backend_detail) if self.backend_detail else ''} {C_DIM}{spin}{RESET}"
+                f"{(' · ' + self.backend_detail) if self.backend_detail else ''}"
             )
         else:
             backend = f"{C_RED}○ OFFLINE{RESET} {C_DIM}· non connesso{RESET}"
@@ -652,8 +630,7 @@ class TuiApp:
             else:
                 credit = f"{C_RED}non decodificabile{RESET}"
             if an.get("lockid_active"):
-                blink = (tick // 2) % 2 == 0
-                lockid = f"{C_RED}{BOLD}{'▲ LOCK ID ATTIVO ▲' if blink else '  Lock ID attivo  '}{RESET}"
+                lockid = f"{C_RED}{BOLD}▲ LOCK ID ATTIVO ▲{RESET}"
             else:
                 lockid = f"{C_GREEN}✔ non attivo{RESET}" if an.get("lockid_marker") is not None else "n.d."
         elif self.dump is not None:
@@ -697,7 +674,7 @@ class TuiApp:
         for kind, data, idx in entries[start:start + rows]:
             if kind == "sec":
                 sec_txt = f"▸ {str(data).upper()}"
-                line = f"{pulse_color(2, tick)}{BOLD}{sec_txt}{RESET}"
+                line = f"{C_RED}{BOLD}{sec_txt}{RESET}"
                 dash = f"{C_DIM}{'─' * max(1, inner - vis_len(sec_txt) - 2)}{RESET}"
                 rendered.append(fit(f" {line} {dash}", inner))
                 continue
@@ -706,11 +683,9 @@ class TuiApp:
             hot = f"[{it.hotkey}]" if it.hotkey else ""
             icon = it.icon or "•"
             if idx == self.sel:
-                arrow = "▶" if (tick // 2) % 3 else "▷"
-                plain = f" {arrow} {icon} {it.label}"
+                plain = f" ▶ {icon} {it.label}"
                 gap = max(1, inner - len(plain) - len(hot))
-                bg = SEL_BG2 if (tick // 3) % 2 == 0 else SEL_BG
-                rendered.append(bg + fit(f"{plain}{' ' * gap}{hot}", inner) + RESET)
+                rendered.append(SEL_BG2 + fit(f"{plain}{' ' * gap}{hot}", inner) + RESET)
             else:
                 plain = f"   {icon} {it.label}"
                 gap = max(1, inner - len(plain) - len(hot))
@@ -771,7 +746,7 @@ class TuiApp:
 
         inner = right_w - 4
         preview: list[str] = []
-        preview.append(fit(f"{pulse_color(2, tick)}{BOLD}▸ {item.icon} {item.label}{RESET}", inner))
+        preview.append(fit(f"{C_RED}{BOLD}▸ {item.icon} {item.label}{RESET}", inner))
         preview.append(f"{C_DIM}{'─' * max(1, inner)}{RESET}")
         for line in wrap_text(item.desc, inner):
             preview.append(f"{C_TEXT}{line}{RESET}")
@@ -779,7 +754,7 @@ class TuiApp:
             preview.append("")
         if self.analysis and self.analysis.get("available"):
             an = self.analysis
-            preview.append(f"{C_DIM}Anteprima analisi {C_DIM}{'◐◓◑◒'[tick % 4]}{RESET}")
+            preview.append(f"{C_DIM}Anteprima analisi {C_DIM}◆{RESET}")
             verdict = an.get("verdict", "")
             vcol = C_RED if an.get("lockid_active") else (C_GREEN if an.get("credit_ok") else C_YEL)
             for line in wrap_text(verdict, inner):
@@ -1201,6 +1176,9 @@ class TuiApp:
                     return path
 
     def _progress(self, title: str, fn: Callable[[], object]) -> object:
+        if not self.animate:
+            self._progress_note = ""
+            return fn()
         box: dict[str, object] = {}
 
         def worker() -> None:

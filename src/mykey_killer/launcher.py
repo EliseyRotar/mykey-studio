@@ -13,7 +13,6 @@ from .tui import (
     C_RED,
     C_TEXT,
     RESET,
-    SEL_BG,
     SEL_BG2,
     PosixKeys,
     Terminal,
@@ -105,37 +104,30 @@ def play_loading(term: object, keys: object, animate: bool = True, delay: float 
 
 
 def render_launcher(sel: int, width: int, height: int, tick: int = 0) -> list[str]:
-    """Mini-menu centrale con le sole tre voci TUI / Self-test / Esci."""
+    """Mini-menu centrale statico con le sole tre voci TUI / Self-test / Esci."""
     w = max(40, width)
     h = max(12, height)
-    bw = max(48, min(w - 2, 82))
+    bw = max(48, min(w - 6, 74))
     content_w = bw - 4
     content: list[str] = []
-    title_plain = APP_NAME.upper()
-    title_width = max((art.vis_len(r) for r in art.big_title(title_plain)), default=1)
-    if title_width <= content_w:
-        for line in art.big_title_ansi(title_plain, tick=tick, colors=art.P_FIRE, shine=(tick * 7) % max(1, title_width + 12)):
-            content.append(art.center_line(line, content_w))
-    else:
-        content.append(art.center_line(art.gradient_text(title_plain, art.P_FIRE, phase=tick), content_w))
-    content.append(art.center_line(art.gradient_text("SRIX4K / ST25TB04K · COGES MYKEY TOOLKIT", art.P_BLUE, phase=tick, bold=False), content_w))
+    content.append(art.center_line(art.gradient_text(APP_NAME.upper(), art.P_FIRE, phase=0), content_w))
+    content.append(art.center_line(art.gradient_text("SRIX4K / ST25TB04K · COGES MYKEY TOOLKIT", art.P_BLUE, phase=0, bold=False), content_w))
     content.append("")
     for i, (_key, label, desc, icon) in enumerate(MODES):
         active = i == sel
         num = f"{i + 1:02d}"
         if active:
-            bg = SEL_BG2 if (tick // 3) % 2 == 0 else SEL_BG
-            line = f"{bg}{BOLD} ❯ {num}  {icon}  {label:<10} {desc}{RESET}"
+            line = f"{SEL_BG2} ❯ {num}  {icon}  {label:<10} {desc}{RESET}"
             content.append(fit(line, content_w))
         else:
             col = C_RED if label == "TUI" else (C_TEXT if label == "Self-test" else C_DIM)
             line = f"   {num}  {icon}  {col}{BOLD}{label:<10}{RESET} {C_DIM}{desc}{RESET}"
             content.append(fit(line, content_w))
         content.append("")
-    content.append(art.center_line(art.gradient_text("↑↓ naviga · Invio conferma · T TUI · S Self-test · Q Esci", art.P_MAGENTA, phase=tick, bold=False), content_w))
-    content.append(art.center_line(art.gradient_text(f"github.com/EliseyRotar/{APP_SLUG} · {BRAND}", art.P_CYAN, phase=tick, bold=False), content_w))
+    content.append(art.center_line(art.gradient_text("↑↓ naviga · Invio conferma · T TUI · S Self-test · Q Esci", art.P_MAGENTA, phase=0, bold=False), content_w))
+    content.append(art.center_line(art.gradient_text(f"github.com/EliseyRotar/{APP_SLUG} · {BRAND}", art.P_CYAN, phase=0, bold=False), content_w))
     bh = min(h, max(12, len(content) + 2))
-    box = art.frame_box(content, bw, bh, tick=tick, border_colors=art.P_FIRE, title=f"{APP_NAME.upper()} · {BRAND}")
+    box = art.frame_box(content, bw, bh, tick=0, border_colors=art.P_FIRE, title=f"{APP_NAME.upper()} · {BRAND}")
     left_pad = max(0, (w - bw) // 2)
     top_pad = max(0, (h - len(box)) // 2)
     out = [" " * w] * top_pad
@@ -146,33 +138,15 @@ def render_launcher(sel: int, width: int, height: int, tick: int = 0) -> list[st
     return [art.fit_ansi(line, w) for line in out[:h]]
 
 
-def _select_mode_loop(term: object, keys: object, animate: bool) -> str:
+def _select_mode_loop(term: object, keys: object, animate: bool = False) -> str:
     sel = 0
-    tick = 0
     while True:
         w, h = term.size()
-        term.frame(render_launcher(sel, w, h, tick))
-        tick += 1
-        key: str | None = None
-        if animate:
-            poll = getattr(keys, "poll_key", None)
-            if poll is not None:
-                try:
-                    key = poll(0.09)
-                except EOFError:
-                    return "quit"
-                if key is None:
-                    continue
-            else:
-                try:
-                    key = keys.read_key()  # type: ignore[attr-defined]
-                except EOFError:
-                    return "quit"
-        else:
-            try:
-                key = keys.read_key()  # type: ignore[attr-defined]
-            except EOFError:
-                return "quit"
+        term.frame(render_launcher(sel, w, h, tick=0))
+        try:
+            key = keys.read_key()  # type: ignore[attr-defined]
+        except EOFError:
+            return "quit"
         if key is None:
             continue
         if key == "up":

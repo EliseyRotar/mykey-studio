@@ -7,7 +7,7 @@ Include:
 - decodifica del formato **legacy MyKey/libmikai** (chiave di sessione, credito `0x21/0x25`, credito precedente `0x23/0x27`, contatore OTP, key ID, storico transazioni `0x34..0x3B`, puntatore `0x3C`, marker Lock ID);
 - patch credito offline o su tag (calcolo + scrittura con backup e verifica readback);
 - backend hardware: **ACR122U via PC/SC** (protocollo PN532 diretto), **Proxmark3 Iceman** (`hf 14b`), **libnfc/nfc-srix-tools** (`srix-dump`/`srix-restore`), **file** (dump JSON/BIN);
-- **TUI interattiva animata** a schermo intero con apertura 3D, mini-menu TUI / Self-test / Esci, schermata di caricamento, menu ridisegnato e wizard guidato;
+- **TUI interattiva** a schermo intero con apertura minimale, mini-menu TUI / Self-test / Esci, schermata di caricamento, menu statico ridisegnato e wizard guidato;
 - GUI CustomTkinter mantenuta come opzione nascosta (`--gui`), non più nel menu di avvio;
 - suite di test (`pytest`) con emulatore PN532/ACR122U, Proxmark3 e srix-tools.
 
@@ -25,7 +25,7 @@ python mikav5.py --gui           # GUI (flag nascosto, non nel menu di avvio)
 python mikav5.py --version
 ```
 
-Senza argomenti e con terminale interattivo parte l'**animazione di apertura MyKey Killer** (chiavetta 3D rotante, titolo rivelato dal centro, palette rosso/nero; saltabile con **SPACE**). Al termine compare il **mini-menu centrale** con le sole voci **TUI**, **Self-test**, **Esci** (`↑↓`/Invio, oppure `T`/`S`/`Q`; `Esc` = esci). Scegliendo **TUI** parte la schermata di **caricamento** (barra + percentuale + step realistici, saltabile con SPACE) e poi si apre direttamente il menu principale, senza una seconda splash.
+Senza argomenti e con terminale interattivo parte l'**animazione di apertura MyKey Killer** (titolo in lettere reali rivelato dal centro, simboli e linea, palette rosso/nero; saltabile con **SPACE**). Al termine compare il **mini-menu centrale** con le sole voci **TUI**, **Self-test**, **Esci** (`↑↓`/Invio, oppure `T`/`S`/`Q`; `Esc` = esci). Scegliendo **TUI** parte la schermata di **caricamento** (barra + percentuale + step realistici, saltabile con SPACE) e poi si apre direttamente il menu principale, senza una seconda splash.
 
 I flag `--tui`, `--selftest`, `--gui`, `--version`, `--no-anim` restano funzionanti ma non sono pubblicizzati nel menu. La vecchia CLI classica è stata rimossa: il modulo `mykey_killer.cli` resta solo come libreria interna. Se stdin/stdout non sono un tty viene stampato solo l'aiuto.
 
@@ -33,10 +33,10 @@ I flag `--tui`, `--selftest`, `--gui`, `--version`, `--no-anim` restano funziona
 
 Tema **dark rosso/nero cyberhacker** (palette 256 colori: nero, cremisi, rosso acceso, bianco; verde neon solo per gli stati OK). Branding **MyKey Killer** e autore **eli6 / by eli6** in apertura, header, dialoghi, footer, launcher e guida.
 
-- **Apertura**: titolo `MYKEY KILLER` rivelato dal centro verso l'esterno con stili/font alternati (`░▒▓█#@%&`), glow e scanline; **chiavetta 3D** in ASCII/Unicode con prospettiva, ombreggiatura, riflessi e rotazione; sottotitolo `SRIX4K / ST25TB04K · COGES MYKEY TOOLKIT` e `fatto da eli6 · by eli6`. Durata ~3,8 s, saltabile con SPACE.
+- **Apertura minimale**: titolo `✦  M Y K E Y   K I L L E R  ✦` in lettere reali, rivelato dal centro verso l'esterno, con simboli (`✦`, `◇`, `·`, `─`), sottotitolo `SRIX4K / ST25TB04K · COGES MYKEY TOOLKIT` e `fatto da eli6 · by eli6`. Nessun oggetto 3D. Durata ~2,5 s, saltabile con SPACE.
 - **Caricamento**: box centrale con barra di progresso e percentuale, spinner e step realistici (`Inizializzazione terminale`, `Caricamento configurazione`, `Preparazione backend NFC / PC/SC`, `Caricamento motore MyKey`, `Verifica integrità moduli`, `Avvio interfaccia MyKey Killer`). Durata ~2,6 s, saltabile con SPACE.
-- **Menu principale ridisegnato**: header animato con bordo a riflesso, spinner e sottotitolo; colonna sinistra con sezioni (LETTURA, ANALISI, SCRITTURA, BACKEND, SISTEMA), icone, evidenziazione pulsante, contatore e titolo sezione; pannello STATO con backend, UID, dump, credito, Lock ID e **Prossimo passo**; pannello ANTEPRIMA con titolo della voce, descrizione e analisi; LOG in tempo reale; footer con scorciatoie e toast animati.
-- Animazioni ambientali continue e animazione anche nei dialoghi e durante le operazioni lunghe.
+- **Menu principale statico e minimale**: nessuna animazione continua, nessun bordo lampeggiante; header con bordo fisso e sottotitolo; colonna sinistra con sezioni (LETTURA, ANALISI, SCRITTURA, BACKEND, SISTEMA), icone, selezione evidenziata e contatore; pannello STATO con backend, UID, dump, credito, Lock ID e **Prossimo passo**; pannello ANTEPRIMA con titolo della voce, descrizione e analisi; LOG; footer con scorciatoie.
+- Solo l'apertura e la schermata di caricamento sono animate (una volta sola, saltabili con SPACE); il menu e i dialoghi restano statici.
 - **Avvio guidato (Z)**: wizard passo-passo che connette il backend, legge il tag, salva il dump, esegue l'analisi e propone patch/salvataggio; con Lock ID attivo blocca la patch legacy.
 - **LETTURA**: avvio guidato, leggi tag (dump completo, salvataggio automatico in `dumps/`), leggi intervallo di blocchi, carica dump, salva dump.
 - **ANALISI**: analisi legacy MyKey (credito, key ID, OTP, vendor, session key, storico, Lock ID, verdetto), mappa blocchi, brute-force checksum, diff tra due dump, codifica credito.
@@ -57,7 +57,7 @@ src/mykey_killer/
   cli.py               modulo interno legacy (selftest/tearplan; non esposto come CLI)
   gui.py               GUI CustomTkinter / Tkinter (nascosta)
   tui.py               TUI MyKey Killer (terminale, menu, dialoghi, azioni, wizard)
-  tui_art.py           logo ASCII/ANSI, chiavetta 3D, apertura, caricamento, box, gradienti
+  tui_art.py           logo ASCII/ANSI, apertura, caricamento, box, gradienti
   launcher.py          apertura animata, mini-menu TUI/Self-test/Esci, loading e dispatch
   __main__.py          entry point python -m mykey_killer
 tests/                 pytest (core, backends con mock, CLI interna, TUI/launcher/animazioni)
