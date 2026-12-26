@@ -137,3 +137,30 @@ Fino ad allora `decode-mikai` segnala esplicitamente `LOCK ID ATTIVO` e `patch-c
 - Canali per ottenere firmware/dump: area SAT Coges; infovend.ru file 808 (login); contatto con
   `derek93`/`jaco-inforge` su Inforge; dump hardware di un K4U Analyzer (MCU Flash U6, J9 Modu2
   10 vie / FlashManager / Softkey) o di un lettore Key 3 / centralina Engine.
+
+## Aggiornamento dic 2026: gen3, test crittografico e saldo da storico
+
+- Terminologia Inforge: "terza generazione" / "gen3" / "nuova generazione" = chiavette MyKey recenti
+  (SRIX4K/ST25TB04K) che, inserite in un distributore con Lock ID attivo, vengono convertite al
+  formato Lock ID. "Prima generazione" = chiavette vecchie non NFC; "seconda" e "terza" condividono
+  lo stesso chip e la stessa lettura NFC (thread 613840, 607022, 622028, 624835). La distinzione
+  utile non e' il chip ma lo stato Lock ID: `block 5` low byte `0x7F` + record credito cifrato.
+- Pacchetto Lithos di Infovend (file 694) ispezionato e scartato: `05001156.cfu` e' firmware del
+  validatore banconote (`COGES CRTX UPDATER / Lithos Bill Validator`), `FlashManager 1.46.exe` e
+  `BillValidator 2.10 db 3.60.exe` non contengono riferimenti a MyKey/Lock ID/SRIX/ST25/K4U.
+- Test crittografico sui dump Zavidos A (10 ricariche note): il record Lock ID **non** e' il formato
+  legacy cifrato con una `sk` diversa. Assumendo `raw = scramble(checksum(credito, blocco)) ^ sk'`
+  la `sk'` implicita cambia a ogni ricarica e differisce gia' tra `0x21` e `0x25` (es. a02: `0x21`
+  -> `0xBDEE591E`, `0x25` -> `0xC54AB0FD`). La cifratura del record e' un'altra costruzione (o
+  incatenata), non un semplice XOR con chiave alternativa.
+- Il saldo corrente e' comunque **leggibile in chiaro** dallo storico `0x34-0x3B` quando e' presente
+  almeno una ricarica: lo slot puntato da `0x3C` contiene il credito corrente (verificato su tutti
+  gli 11 dump Zavidos A/B: 10/20/40/60/65/20/70/20/25 cent e 10 cent). Subito dopo la conversione
+  Lock ID senza ricariche lo storico e' vuoto e il saldo non e' deducibile.
+- Implementazione: `mikai_analyze` ora espone `history_credit_cents`, `history_credit_eur` e
+  `history_credit_source`; CLI (`decode-mikai`), TUI e GUI mostrano il credito da storico come
+  **sola lettura** quando il credito cifrato non e' decodificabile. `patch-credit` continua a
+  rifiutare i dump Lock ID: leggere il saldo non significa poterlo scrivere.
+- Risposta operativa: con il programma attuale **non** si possono impostare saldi arbitrari su
+  chiavette di terza generazione / con Lock ID. Restano possibili solo rilevamento, lettura del
+  saldo da storico, backup e rollback integrale del dump (finche' l'UID non e' in blacklist).

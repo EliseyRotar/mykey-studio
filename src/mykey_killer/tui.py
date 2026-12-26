@@ -1271,6 +1271,11 @@ class TuiApp:
             )
         else:
             lines.append(f"Credito         : {C_RED}CRC 0x21/0x25 non valido{RESET}  raw 0x21={an['credit_0x21']['raw']}")
+            if an.get("lockid_active") and an.get("history_credit_cents") is not None:
+                lines.append(
+                    f"Credito storico: {C_YEL}{BOLD}{an['history_credit_eur']} ({an['history_credit_cents']} cent){RESET} "
+                    f"da {an['history_credit_source']} (0x34-0x3B in chiaro, sola lettura)"
+                )
         if an.get("prev_cents") is not None:
             lines.append(f"Credito prec.   : {an['prev_eur']} ({an['prev_cents']} cent)")
         lines.append(f"Lock ID marker  : {'SÌ' if an.get('lockid_marker') else 'no'}  (block 0x05 low byte == 0x7F)")
@@ -1311,6 +1316,11 @@ class TuiApp:
         if an.get("available"):
             if an.get("credit_ok"):
                 lines.append(f"Credito : {C_GREEN}{an['credit_eur']} ({an['credit_cents']} cent){RESET}")
+            elif an.get("history_credit_cents") is not None:
+                lines.append(
+                    f"Credito : {C_YEL}{an['history_credit_eur']} ({an['history_credit_cents']} cent){RESET} "
+                    "da storico, sola lettura"
+                )
             else:
                 lines.append(f"Credito : {C_RED}non decodificabile{RESET}")
             lines.append(f"Lock ID : {C_RED + 'ATTIVO' + RESET if an.get('lockid_active') else C_GREEN + 'non attivo' + RESET}")

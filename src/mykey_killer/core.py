@@ -865,6 +865,10 @@ def mikai_analyze(d: Dump) -> dict:
             "current": (ptr == i),
         })
 
+    current_tx = next((t for t in txns if t["current"]), None)
+    history_credit_cents = current_tx["credit_cents"] if current_tx else None
+    history_credit_source = current_tx["block"] if current_tx else None
+
     block_checks = None
     if 7 in d.blocks:
         keymask = _mikai_word(d, 7) & 0x00FFFFFF
@@ -938,6 +942,9 @@ def mikai_analyze(d: Dump) -> dict:
         "lockid_active": lockid_active,
         "transactions": txns,
         "tx_pointer": ptr,
+        "history_credit_cents": history_credit_cents,
+        "history_credit_eur": cents_to_eur(history_credit_cents) if history_credit_cents is not None else None,
+        "history_credit_source": history_credit_source,
         "block_checks": block_checks,
         "verdict": verdict,
     })

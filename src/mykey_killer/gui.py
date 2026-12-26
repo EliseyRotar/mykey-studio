@@ -571,6 +571,11 @@ class Mikav5GUI:
                 )
             else:
                 lines.append(f"credito: NON decodificabile (raw 0x21={an['credit_0x21']['raw']})")
+                if an.get("lockid_active") and an.get("history_credit_cents") is not None:
+                    lines.append(
+                        f"credito da storico 0x34-0x3B (sola lettura): {an['history_credit_cents']} cent "
+                        f"({an['history_credit_eur']}) da {an['history_credit_source']}"
+                    )
             if an.get("prev_cents") is not None:
                 lines.append(f"credito precedente: {an['prev_cents']} cent ({an['prev_eur']})")
             lines.append(f"lockid marker: {an['lockid_marker']}  lockid attivo: {an['lockid_active']}")

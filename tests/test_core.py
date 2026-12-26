@@ -45,6 +45,7 @@ def test_real_legacy_dump_brandlee():
     assert tx[5]["day"] == 3 and tx[5]["month"] == 3 and tx[5]["year"] == 2020
     assert an["block_checks"] == {"ok": 49, "total": 49}
     assert an["lockid_marker"] is False and an["lockid_active"] is False
+    assert an["history_credit_cents"] == 100 and an["history_credit_source"] == "0x39"
 
 
 def test_real_legacy_virgin_dump_zavidos():
@@ -57,6 +58,7 @@ def test_real_legacy_virgin_dump_zavidos():
     assert an["keyid"] == "0x288621" and an["keyid_ok"] is True
     assert an["block_checks"] == {"ok": 48, "total": 48}
     assert an["lockid_marker"] is False and an["lockid_active"] is False
+    assert an["history_credit_cents"] is None and an["history_credit_source"] is None
 
 
 def test_real_lockid_dump_zavidos():
@@ -69,6 +71,8 @@ def test_real_lockid_dump_zavidos():
     tx = {t["slot"]: t for t in an["transactions"]}
     assert tx[1]["credit_cents"] == 10 and tx[1]["current"] is True
     assert tx[1]["day"] == 25 and tx[1]["month"] == 2 and tx[1]["year"] == 2020
+    assert an["history_credit_cents"] == 10 and an["history_credit_eur"] == "0.10 EUR"
+    assert an["history_credit_source"] == "0x35"
     assert an["block_checks"]["total"] == 65 and an["block_checks"]["ok"] <= 2
     with pytest.raises(ValueError):
         mikai_plan_credit(d, 100)

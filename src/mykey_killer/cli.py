@@ -559,6 +559,11 @@ def cmd_decode_mikai(args: argparse.Namespace) -> int:
         )
     else:
         print("CREDITO 0x21/0x25: non decodificabile")
+        if an.get("lockid_active") and an.get("history_credit_cents") is not None:
+            print(
+                f"CREDITO DA STORICO 0x34-0x3B (in chiaro, sola lettura): {an['history_credit_cents']} cent "
+                f"({an['history_credit_eur']}) da {an['history_credit_source']}"
+            )
     if an["prev_cents"] is not None:
         print(f"CREDITO PRECEDENTE 0x23/0x27: {an['prev_cents']} cent ({an['prev_eur']})")
     print(f"LOCK ID marker (block 0x05 low byte == 0x7F): {an['lockid_marker']}")

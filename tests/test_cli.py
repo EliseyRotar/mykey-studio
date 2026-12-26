@@ -4,9 +4,11 @@ import json
 
 import pytest
 
+from real_vectors import ZAVIDOS_LOCKID_10C
+
 from mykey_killer import cli
 from mykey_killer.backends import BackendError
-from mykey_killer.core import build_selftest_dump, load_dump, save_dump
+from mykey_killer.core import BLOCK_SIZE, SRIX4K_BLOCKS, Dump, build_selftest_dump, load_dump, save_dump
 
 
 def _write_selftest(tmp_path):
@@ -36,6 +38,22 @@ def test_cli_decode_mikai_json(capsys, tmp_path):
     an = json.loads(capsys.readouterr().out)
     assert an["session_key"] == "0xA5639618"
     assert an["credit_ok"] is True
+
+
+def test_cli_decode_mikai_lockid_history_credit(capsys, tmp_path):
+    raw = bytes.fromhex(ZAVIDOS_LOCKID_10C)
+    assert len(raw) == SRIX4K_BLOCKS * BLOCK_SIZE
+    d = Dump(
+        uid="D0021F66C91E2A9F",
+        chip="ST25TB04K",
+        blocks={i: raw[i * 4:(i + 1) * 4].hex().upper() for i in range(SRIX4K_BLOCKS)},
+    )
+    jp, _bp = save_dump(d, tmp_path / "lockid")
+    assert cli.main(["decode-mikai", "--in", str(jp)]) == 0
+    out = capsys.readouterr().out
+    assert "LOCK ID attivo: True" in out
+    assert "CREDITO DA STORICO 0x34-0x3B" in out
+    assert "10 cent (0.10 EUR)" in out and "0x35" in out
 
 
 def test_cli_patch_credit_offline(capsys, tmp_path):
