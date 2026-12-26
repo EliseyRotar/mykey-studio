@@ -164,3 +164,30 @@ Fino ad allora `decode-mikai` segnala esplicitamente `LOCK ID ATTIVO` e `patch-c
 - Risposta operativa: con il programma attuale **non** si possono impostare saldi arbitrari su
   chiavette di terza generazione / con Lock ID. Restano possibili solo rilevamento, lettura del
   saldo da storico, backup e rollback integrale del dump (finche' l'UID non e' in blacklist).
+
+## Ricerca web e firmware: lead CRTX/FlashManager (report subagente, dic 2026)
+
+- Proxmark3 `client/src/parsers/parsemykey.c` (commit `e648438...`, 16 set 2026) e' il parser di
+  riferimento aggiornato: formato legacy completo + marker Lock ID `0x7F`; nessuna decodifica del
+  record cifrato. Stesso limite in `libmikai 4.1.0`, Flipper (`PR #3262`/`#3412`), `flipup`.
+- Le "generazioni" commerciali MyKey (design, plastica, QR) non coincidono col chip: seconda e
+  terza generazione condividono SRIX4K/ST25TB04K (Vendingpress 2020, Vai Italia 2020). La
+  differenza tecnica resta legacy vs Lock ID attivo; il Lock ID e' sulla centralina e converte
+  qualsiasi chiavetta inserita (Inforge 624406).
+- La tesi di `solletichino999` (thread 607001) secondo cui l'algoritmo Lock ID sarebbe in
+  KeyDBasePlus e' contraddetta dalla RE di 1.70: l'app delega la cifratura al K4U (`72`/`73`).
+- **FlashManager 1.36** (Coges) implementa il protocollo CRTX completo (auth `COGES`, erase/write/
+  read flash) e la utility con Read/Write/Save Binary: e' il modo per dumpare firmware di K4U
+  Analyzer, Softkey, centralina o lettore Key 3 quando disponibile l'hardware. Dettagli, frame
+  seriale e deoffuscazione `.cfu`/`.cse` in `docs/CRTX_CFU.md` (formula `.cfu` verificata su
+  `05001156.cfu`: payload a `0x1B8`, decodifica con stringhe firmware leggibili).
+- Restano non pubblici: firmware `06001vvv.cfu` Unica/Engine, firmware K4U/Key 3, dump hardware
+  K4U, catture seriali `72`/`73`. I lead concreti sono area SAT Coges/rivenditori, un K4U o un
+  lettore Key 3 fisico, e i dump completi di `derek93`/`jaco-inforge`.
+- Scartati: `tinyurl.com/Mykey3Win64bit` (rickroll), archivi `Coges Key.zip`/4shared (non
+  pertinenti o vecchi MyKey potenzialmente bannanti), torrent e PDF spam.
+- Brevetti Coges (7 famiglie): il piu' recente e' `EP3985588A1` "A payment support" (priorita'
+  19/10/2020, PDF EPO letto): descrive supporto di pagamento con codice grafico/QR + tag RFID
+  accoppiati, UID/serial e codice di sicurezza per accedere a una pagina web riservata; **non**
+  descrive la cifratura Lock ID. Gli altri sono meccanici/monete/lettori; nessun brevetto Coges
+  pubblica l'algoritmo crittografico.
