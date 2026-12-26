@@ -165,6 +165,28 @@ Fino ad allora `decode-mikai` segnala esplicitamente `LOCK ID ATTIVO` e `patch-c
   chiavette di terza generazione / con Lock ID. Restano possibili solo rilevamento, lettura del
   saldo da storico, backup e rollback integrale del dump (finche' l'UID non e' in blacklist).
 
+## Tentativi di crittanalisi offline (dic 2026)
+
+Dettagli completi in `docs/LOCK_ID_CRYPTO_ATTEMPTS.md`. Sintesi:
+
+- 15 dump unici con marker `0x7F` censiti; `dumb99` e' una conversione interrotta con blocchi
+  ancora legacy, `Dump2` e' ibrido (`0x23/0x27` e `0x28-0x2B` ancora legacy).
+- Sotto Lock ID `0x10-0x17` e `0x20-0x27` cambiano interamente a ogni ricarica; il legacy
+  brandlee mostra `0x20/0x22` statici, quindi serve un block cipher da 16 byte, un nonce/OTP
+  per scrittura o un chaining piu' ampio.
+- Test negativi: AES/DES/Blowfish/RC4 (ECB/CBC/CFB/OFB/CTR) con 510k KDF da UID/vendor/keyid/
+  session key/OTP e chiavi statiche/dinamiche, test di collisione A/B sui blocchi vendor,
+  CRC32/somme/XOR sui 16 byte dinamici, XOR con plaintext legacy noto.
+- KeyDBasePlus: opcode `70/71` e `72/73` sono comandi K4U senza chiave nel payload; le chiamate
+  AES servono solo a 6 blocchi da 16 byte nella EEPROM raw del K4U, cifrati con chiavi hardcoded.
+  Il DB contiene codici gestore offuscati con una catena byte custom `c_i = p_i XOR S_i(c_{i-1})`,
+  non correlata alla cifratura delle chiavette.
+- Nessun firmware K4U/Key 3/Engine/Unica trovato in locale, Infovend o web; Proxmark3 master e
+  brevetti Coges non aggiungono nulla sul Lock ID.
+- Per proseguire servono dump completi Lock ID con crediti/UID noti, accesso a un distributore
+  con Lock ID per esperimenti controllati, catture seriali K4U `70-73`/dump EEPROM K4U, oppure
+  firmware `06001vvv.cfu`/Key 3/Softkey.
+
 ## Ricerca web e firmware: lead CRTX/FlashManager (report subagente, dic 2026)
 
 - Proxmark3 `client/src/parsers/parsemykey.c` (commit `e648438...`, 16 set 2026) e' il parser di
