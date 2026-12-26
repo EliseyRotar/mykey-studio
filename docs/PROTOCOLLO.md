@@ -84,6 +84,23 @@ Dopo Select il tag è nello stato Selected; in caso di errore il backend azzera 
 
 L'UID non e' nei blocchi 0-1 (che sono OTP): viene letto solo da `-u` / `hf 14b info` / `GET_UID`. `infer_uid()` accetta i blocchi 0-1 solo se contengono il prefisso ST `D0 02`.
 
-## 6. Ordine byte
+## 6. ACS ACR1552U / ACR1555U (pseudo-APDU SRIX4K native)
+
+Reference Manual ACR1552U 1.09 sez. 5.3.3/6.1.6; ACR1555U 2.02 sez. 5.5.3/6.1.6.
+Il backend `pcsc` riconosce il lettore dal nome (`ACR1552`, `ACR1555`) e usa:
+
+- polling SRIX (disabilitato di default): escape `E0 00 01 20 02 47 05` via
+  `SCardControl(SCARD_CTL_CODE(3500))` (fallback `SCardTransmit`); risposta attesa
+  `E1 00 00 00 02 47 05`;
+- UID: `FF CA 00 00 00` (8 byte; si preferisce l'ordine con prefisso `D0 02`);
+- read block: `FF B0 00 <blk> 04` -> 4 byte + `90 00` (blk 0x00-0x7F);
+- write block: `FF D6 00 <blk> 04 <4 byte>` -> `90 00`, poi rilettura di verifica;
+- firmware: escape `E0 00 00 18 00` -> `E1 00 00 00 <len> <ascii>`;
+- ATR SRI: `3B 8F 80 01 80 4F 0C A0 00 00 03 06 06 00 07 00 00 00 00 69`.
+
+Se il polling SRIX non e' attivo la connessione viene aperta in `SCARD_SHARE_DIRECT`
+solo per inviare l'escape, poi si riconnette in T=0/T=1. Vedi `docs/LETTORI_NFC.md`.
+
+## 7. Ordine byte
 
 Per tutti i backend il valore di un blocco e' la sequenza dei 4 byte cosi' come viaggia in aria su SRIX (`READ` block) e come la stampa il Proxmark3. Le routine del formato legacy (`parsemykey.c`, `core.py`) leggono questi 4 byte come word big-endian (`word = int.from_bytes(block, "big")`).

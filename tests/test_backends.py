@@ -140,6 +140,94 @@ class FakeDirectConnection(FakeT1Connection):
         return list(resp) + [0x90, 0x00]
 
 
+class FakeSrixApduConnection:
+    def __init__(self, uid_display: str = UID_DISPLAY):
+        self.protocol = 2
+        self.mem = {i: b"\xFF\xFF\xFF\xFF" for i in range(128)}
+        self.uid_air = bytes.fromhex(uid_display)[::-1]
+        self.frames: list[list[int]] = []
+        self.polling: list[int] | None = None
+
+    def getProtocol(self):
+        return self.protocol
+
+    def connect(self, **kwargs):
+        pass
+
+    def disconnect(self):
+        pass
+
+    def release(self):
+        pass
+
+    def control(self, code, frame):
+        raise RuntimeError("control non disponibile in questo test")
+
+    def transmit(self, frame):
+        frame = list(frame)
+        self.frames.append(frame)
+        if frame == bk.ACR_ESCAPE_SET_SRIX_POLLING:
+            self.polling = list(frame)
+            return [0xE1, 0x00, 0x00, 0x00, 0x02, 0x47, 0x05], 0x90, 0x00
+        if frame == bk.ACR_ESCAPE_GET_FIRMWARE:
+            fw = b"ACR1552 R FW 1.00.00"
+            return [0xE1, 0x00, 0x00, 0x00, len(fw)] + list(fw), 0x90, 0x00
+        if frame == [0xFF, 0xCA, 0x00, 0x00, 0x00]:
+            return list(self.uid_air), 0x90, 0x00
+        if frame[:3] == [0xFF, 0xB0, 0x00] and len(frame) == 5:
+            blk = frame[3]
+            return list(self.mem[blk]), 0x90, 0x00
+        if frame[:3] == [0xFF, 0xD6, 0x00] and len(frame) == 9:
+            blk = frame[3]
+            self.mem[blk] = bytes(frame[5:9])
+            return [], 0x90, 0x00
+        raise AssertionError(f"APDU inatteso: {frame}")
+
+
+class FakeSrixReader:
+    def __init__(self, name: str = "ACS ACR1552 1S CL Reader PICC 0"):
+        self.name = name
+        self.polling_enabled = False
+        self.normal_attempts = 0
+
+    def __str__(self) -> str:
+        return self.name
+
+    def createConnection(self):
+        reader = self
+
+        class Conn:
+            def __init__(self):
+                self.protocol = 0
+
+            def setProtocol(self, p):
+                self.protocol = p
+
+            def connect(self, protocol=None, mode=None, disposition=None):
+                if protocol is None:
+                    return
+                reader.normal_attempts += 1
+                if not reader.polling_enabled:
+                    raise RuntimeError("No smart card inserted")
+
+            def control(self, code, frame):
+                if list(frame) == bk.ACR_ESCAPE_SET_SRIX_POLLING:
+                    reader.polling_enabled = True
+                    return [0xE1, 0x00, 0x00, 0x00, 0x02, 0x47, 0x05]
+                raise RuntimeError("escape non supportato")
+
+            def disconnect(self):
+                pass
+
+            def release(self):
+                pass
+
+            def getProtocol(self):
+                return 2
+
+        return Conn()
+
+
 def make_backend(conn, chip):
     b = PCSCCBackend.__new__(PCSCCBackend)
     b._scard = None
@@ -151,7 +239,49 @@ def make_backend(conn, chip):
     b.transport_mode = b._detect_mode()
     b._srix_configured = False
     b._srix_selected = False
+    b._apdu_mode = False
+    b._srix_apdu_configured = False
     return b
+
+
+def test_pcsc_acr1552u_srix_apdu():
+    conn = FakeSrixApduConnection()
+    b = PCSCCBackend(reader=FakeSrixReader(), connection=conn)
+    assert b._apdu_mode is True
+    assert b.transport_mode == "T1"
+    assert b.get_uid() == UID_DISPLAY
+    assert conn.polling == bk.ACR_ESCAPE_SET_SRIX_POLLING
+    assert conn.frames.count(bk.ACR_ESCAPE_SET_SRIX_POLLING) == 1
+    conn.mem[7] = bytes.fromhex("64954319")
+    assert b.read_block(7) == bytes.fromhex("64954319")
+    new = bytes.fromhex("DEADBEEF")
+    b.write_block(7, new)
+    assert conn.mem[7] == new
+    assert [0xFF, 0xD6, 0x00, 0x07, 0x04, 0xDE, 0xAD, 0xBE, 0xEF] in conn.frames
+    info = b.info()
+    assert info["firmware"] == "ACR1552 R FW 1.00.00"
+    assert "ACR1552" in info["reader"]
+
+
+def test_pcsc_acr1552u_detects_and_reenables_polling():
+    reader = FakeSrixReader()
+    b = PCSCCBackend.__new__(PCSCCBackend)
+    b._scard = None
+    b._direct = False
+    b._apdu_mode = PCSCCBackend._is_acr_srix_reader(reader)
+    b._srix_apdu_configured = False
+    assert b._apdu_mode is True
+    conn = b._connect_reader(reader)
+    assert conn.getProtocol() == 2
+    assert reader.polling_enabled is True
+    assert reader.normal_attempts >= 2
+
+
+def test_pcsc_acr_reader_detection():
+    assert PCSCCBackend._is_acr_srix_reader("ACS ACR1552 1S CL Reader PICC 0")
+    assert PCSCCBackend._is_acr_srix_reader("ACS ACR1555U Secure Bluetooth NFC Reader")
+    assert not PCSCCBackend._is_acr_srix_reader("ACS ACR122U PICC Interface 0")
+    assert not PCSCCBackend._is_acr_srix_reader(object())
 
 
 def test_pcsc_full_flow_t1():

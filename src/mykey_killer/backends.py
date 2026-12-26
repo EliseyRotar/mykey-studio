@@ -1,9 +1,10 @@
 """Backend di comunicazione per MyKey Killer.
 
-- PCSCCBackend : ACR122U via PC/SC (pyscard). Parla direttamente col PN532
-                 (pseudo-APDU FF 00 00 00 Lc D4 ...), configura i registri
-                 ISO14443B2SR e usa InCommunicateThru con i comandi SRIX
-                 Initiate/Select/Get_UID/Read_block/Write_block.
+- PCSCCBackend : ACR122U via PC/SC (pyscard) con PN532 diretto (pseudo-APDU
+                 FF 00 00 00 Lc D4 ..., registri ISO14443B2SR, InCommunicateThru
+                 Initiate/Select/Get_UID/Read_block/Write_block) e ACR1552U /
+                 ACR1555U con pseudo-APDU SRIX4K native (FF B0 / FF D6, UID FF CA,
+                 escape E0 00 01 20 02 47 05 per abilitare il polling SRIX).
 - LibNFCBackend: wrapper su nfc-srix-tools (srix-dump / srix-read / srix-restore).
 - PM3Backend  : Proxmark3 Iceman (hf 14b info / rdbl / wrbl).
 - FileBackend : dump offline su file JSON/BIN.
@@ -16,6 +17,7 @@ import pathlib
 import re
 import subprocess
 import tempfile
+import time
 from collections.abc import Iterable
 from shutil import which as _which
 
@@ -56,6 +58,11 @@ PN532_STATUS_OK = 0x00
 PN532_STATUS_TIMEOUT = 0x01
 PN532_STATUS_MI = 0x40
 
+# ACS ACR1552U / ACR1555U: pseudo-APDU native SRIX4K/SRT512 + escape polling
+ACR_SRIX_APDU_READERS = ("ACR1552", "ACR1555")
+ACR_ESCAPE_SET_SRIX_POLLING = [0xE0, 0x00, 0x01, 0x20, 0x02, 0x47, 0x05]
+ACR_ESCAPE_GET_FIRMWARE = [0xE0, 0x00, 0x00, 0x18, 0x00]
+
 
 class BackendError(RuntimeError):
     pass
@@ -88,9 +95,9 @@ def _strip_ansi(text: str) -> str:
 
 
 class PCSCCBackend(TagBackend):
-    """ACR122U (PN532) via PC/SC.
+    """Lettori PC/SC: ACR122U (PN532 raw) e ACR1552U / ACR1555U (pseudo-APDU SRIX).
 
-    Protocollo (verificato su libnfc acr122_pcsc.c / pn53x.c):
+    ACR122U / PN532 (verificato su libnfc acr122_pcsc.c / pn53x.c):
       frame host->lettore : FF 00 00 00 Lc D4 <cmd...>   (Lc = len(cmd)+1)
       risposta            : D5 <cmd+1> <payload...> 90 00
       T=0: il lettore risponde prima 61 <len>, poi serve GET RESPONSE
@@ -98,6 +105,10 @@ class PCSCCBackend(TagBackend):
       DIRECT (SCARD_SHARE_DIRECT): SCardControl(SCARD_CTL_CODE(3500), frame).
     Setup ISO14443B2SR: WriteRegister con read-modify-write dei registri
     TxMode/RxMode (framing 14443B, 106 kbps, CRC hardware), TxAuto, CWGsP, ModGsP.
+
+    ACR1552U / ACR1555U (Reference Manual ACS, sezione 5.3.3 e 6.1.6):
+      polling SRIX di default disabilitato: escape E0 00 01 20 02 47 05;
+      UID: FF CA 00 00 00; lettura: FF B0 00 <blk> 04; scrittura: FF D6 00 <blk> 04 <data>.
     """
     name = "pcsc"
 
@@ -109,6 +120,8 @@ class PCSCCBackend(TagBackend):
         self.connection = connection
         self.firmware: str = ""
         self.reader_index = reader_index
+        self._apdu_mode = self._is_acr_srix_reader(reader)
+        self._srix_apdu_configured = False
 
         if self.connection is None:
             try:
@@ -126,6 +139,7 @@ class PCSCCBackend(TagBackend):
             if reader_index >= len(r):
                 raise BackendError(f"reader_index {reader_index} fuori range; lettori: {r}")
             self.reader = r[reader_index]
+            self._apdu_mode = self._is_acr_srix_reader(self.reader)
             self.connection = self._connect_reader(self.reader)
 
         self.transport_mode = self._detect_mode()
@@ -133,6 +147,11 @@ class PCSCCBackend(TagBackend):
         self._srix_selected = False
 
     # ---- connessione ----
+    @staticmethod
+    def _is_acr_srix_reader(reader: object) -> bool:
+        name = str(reader or "").upper()
+        return any(tag in name for tag in ACR_SRIX_APDU_READERS)
+
     def _connect_reader(self, reader: object) -> object:
         from smartcard.CardConnection import CardConnection
 
@@ -140,13 +159,51 @@ class PCSCCBackend(TagBackend):
         mode_ex = getattr(sc, "SCARD_SHARE_EXCLUSIVE", 1)
         mode_dir = getattr(sc, "SCARD_SHARE_DIRECT", 3)
         leave = getattr(sc, "SCARD_LEAVE_CARD", 0)
-        conn = reader.createConnection()
-        try:
-            conn.connect(
+
+        def connect_normal() -> object:
+            c = reader.createConnection()
+            c.connect(
                 protocol=CardConnection.T0_protocol | CardConnection.T1_protocol,
                 mode=mode_ex,
                 disposition=leave,
             )
+            return c
+
+        if getattr(self, "_apdu_mode", False):
+            try:
+                conn = connect_normal()
+                self._direct = False
+                return conn
+            except Exception as ex_first:
+                last = ex_first
+            # SRIX polling e' disabilitato di default su ACR1552U/ACR1555U:
+            # va abilitato in DIRECT via escape command, poi si riconnette al tag.
+            try:
+                dconn = reader.createConnection()
+                dconn.setProtocol(0)
+                dconn.connect(protocol=None, mode=mode_dir, disposition=leave)
+                try:
+                    dconn.control(self._ctl_code(), ACR_ESCAPE_SET_SRIX_POLLING)
+                except Exception:
+                    pass
+                try:
+                    dconn.disconnect()
+                except Exception:
+                    pass
+            except Exception:
+                pass
+            for _ in range(10):
+                try:
+                    conn = connect_normal()
+                    self._direct = False
+                    return conn
+                except Exception as ex:
+                    last = ex
+                    time.sleep(0.1)
+            raise BackendError(f"Connessione al lettore ACR155x fallita dopo polling SRIX: {last}")
+
+        try:
+            conn = connect_normal()
             self._direct = False
             return conn
         except Exception as ex1:
@@ -363,7 +420,112 @@ class PCSCCBackend(TagBackend):
         if not self._srix_selected:
             self._select_srix()
 
+    def _transmit_apdu(self, apdu: list[int]) -> tuple[list[int], int, int]:
+        mode = self.transport_mode
+        if mode == "DIRECT":
+            try:
+                raw = list(self.connection.control(self._ctl_code(), apdu))
+            except Exception as ex:
+                raise BackendError(f"SCardControl fallito: {ex}") from ex
+            if len(raw) >= 2 and raw[-2:] == [0x90, 0x00]:
+                return raw[:-2], 0x90, 0x00
+            return raw, 0x90, 0x00
+        try:
+            data, sw1, sw2 = self.connection.transmit(apdu)
+        except Exception as ex:
+            raise BackendError(f"SCardTransmit fallito: {ex}") from ex
+        data = list(data)
+        sw1, sw2 = int(sw1), int(sw2)
+        for _ in range(8):
+            if sw1 == 0x6C:
+                try:
+                    data, sw1, sw2 = self.connection.transmit([0xFF, 0xC0, 0x00, 0x00, sw2 & 0xFF])
+                except Exception as ex:
+                    raise BackendError(f"GET RESPONSE (6C) fallita: {ex}") from ex
+                data = list(data)
+                sw1, sw2 = int(sw1), int(sw2)
+                continue
+            if sw1 != 0x61:
+                break
+            length = sw2 & 0xFF
+            if length == 0:
+                length = 256
+            try:
+                more, sw1, sw2 = self.connection.transmit([0xFF, 0xC0, 0x00, 0x00, length])
+            except Exception as ex:
+                raise BackendError(f"GET RESPONSE fallita: {ex}") from ex
+            data = list(data) + list(more)
+            sw1, sw2 = int(sw1), int(sw2)
+        return data, sw1, sw2
+
+    def _escape(self, payload: list[int]) -> list[int]:
+        errors: list[str] = []
+        try:
+            raw = list(self.connection.control(self._ctl_code(), payload))
+            if len(raw) >= 2 and raw[-2:] == [0x90, 0x00]:
+                raw = raw[:-2]
+            if raw:
+                return raw
+            errors.append("risposta vuota")
+        except Exception as ex:
+            errors.append(str(ex))
+        try:
+            data, sw1, sw2 = self._transmit_apdu(payload)
+            if (sw1, sw2) == (0x90, 0x00):
+                return data
+            errors.append(f"SW={sw1:02X}{sw2:02X}")
+        except Exception as ex:
+            errors.append(str(ex))
+        raise BackendError("Escape command ACR155x fallito: " + "; ".join(errors))
+
+    def _ensure_srix_apdu(self) -> None:
+        if getattr(self, "_srix_apdu_configured", False):
+            return
+        self._escape(ACR_ESCAPE_SET_SRIX_POLLING)
+        self._srix_apdu_configured = True
+
+    def _apdu_get_uid(self) -> str:
+        self._ensure_srix_apdu()
+        data, sw1, sw2 = self._transmit_apdu([0xFF, 0xCA, 0x00, 0x00, 0x00])
+        if (sw1, sw2) != (0x90, 0x00):
+            raise BackendError(f"ACR155x Get Data UID fallita SW={sw1:02X}{sw2:02X}")
+        if len(data) < 8:
+            raise BackendError(f"ACR155x Get Data UID: attesi 8 byte, ricevuti {len(data)} ({bytes(data).hex().upper()})")
+        raw = bytes(data[:8])
+        candidates = (raw.hex().upper(), raw[::-1].hex().upper())
+        for cand in candidates:
+            if cand.startswith("D002"):
+                return cand
+        return candidates[1]
+
+    def _apdu_read_block(self, block: int) -> bytes:
+        self._ensure_srix_apdu()
+        data, sw1, sw2 = self._transmit_apdu([0xFF, 0xB0, 0x00, block & 0xFF, 0x04])
+        if (sw1, sw2) != (0x90, 0x00):
+            raise BackendError(
+                f"ACR155x Read Binary Blocks {block} fallita SW={sw1:02X}{sw2:02X} data={bytes(data).hex().upper()}"
+            )
+        if len(data) < 4:
+            raise BackendError(f"ACR155x Read Binary Blocks {block}: attesi 4 byte, ricevuti {len(data)}")
+        return bytes(data[:4])
+
+    def _apdu_write_block(self, block: int, data: bytes) -> None:
+        self._ensure_srix_apdu()
+        apdu = [0xFF, 0xD6, 0x00, block & 0xFF, 0x04] + list(data)
+        resp, sw1, sw2 = self._transmit_apdu(apdu)
+        if (sw1, sw2) != (0x90, 0x00):
+            raise BackendError(
+                f"ACR155x Update Binary Blocks {block} fallita SW={sw1:02X}{sw2:02X} data={bytes(resp).hex().upper()}"
+            )
+        rb = self.read_block(block)
+        if rb != data:
+            raise BackendError(
+                f"WRITE block {block} verify mismatch: wrote={data.hex().upper()} read={rb.hex().upper()}"
+            )
+
     def get_uid(self) -> str:
+        if getattr(self, "_apdu_mode", False):
+            return self._apdu_get_uid()
         self._ensure_selected()
         try:
             resp = self._thru([SRIX_CMD_GET_UID])
@@ -379,6 +541,8 @@ class PCSCCBackend(TagBackend):
     def read_block(self, block: int) -> bytes:
         if not (0 <= block < SRIX4K_BLOCKS):
             raise ValueError(f"block fuori range 0-{SRIX4K_BLOCKS - 1}")
+        if getattr(self, "_apdu_mode", False):
+            return self._apdu_read_block(block)
         self._ensure_selected()
         try:
             resp = self._thru([SRIX_CMD_READ_BLOCK, block & 0xFF])
@@ -395,6 +559,9 @@ class PCSCCBackend(TagBackend):
             raise ValueError(f"block fuori range 0-{SRIX4K_BLOCKS - 1}")
         if len(data) != 4:
             raise ValueError("data deve essere 4 byte")
+        if getattr(self, "_apdu_mode", False):
+            self._apdu_write_block(block, data)
+            return
         self._ensure_selected()
         try:
             self._thru([SRIX_CMD_WRITE_BLOCK, block & 0xFF] + list(data), allow_timeout=True)
@@ -410,6 +577,16 @@ class PCSCCBackend(TagBackend):
 
     # ---- info ----
     def _read_firmware(self) -> str:
+        if getattr(self, "_apdu_mode", False):
+            try:
+                raw = self._escape(ACR_ESCAPE_GET_FIRMWARE)
+                if len(raw) >= 5 and raw[0] == 0xE1:
+                    ln = raw[4]
+                    text = bytes(raw[5:5 + ln]).decode("ascii", errors="replace")
+                    return "".join(ch for ch in text if 32 <= ord(ch) < 127).strip()
+            except Exception:
+                return ""
+            return ""
         cmd = [0xFF, 0x00, 0x48, 0x00, 0x00]
         try:
             if self.transport_mode == "DIRECT":

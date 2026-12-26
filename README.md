@@ -6,10 +6,10 @@ Include:
 
 - decodifica del formato **legacy MyKey/libmikai** (chiave di sessione, credito `0x21/0x25`, credito precedente `0x23/0x27`, contatore OTP, key ID, storico transazioni `0x34..0x3B`, puntatore `0x3C`, marker Lock ID);
 - patch credito offline o su tag (calcolo + scrittura con backup e verifica readback);
-- backend hardware: **ACR122U via PC/SC** (protocollo PN532 diretto), **Proxmark3 Iceman** (`hf 14b`), **libnfc/nfc-srix-tools** (`srix-dump`/`srix-restore`), **file** (dump JSON/BIN);
+- backend hardware: **ACR122U via PC/SC** (protocollo PN532 diretto), **ACR1552U / ACR1555U via PC/SC** (pseudo-APDU SRIX4K native `FF B0`/`FF D6`, escape polling `E0 00 01 20 02 47 05`), **Proxmark3 Iceman** (`hf 14b`), **libnfc/nfc-srix-tools** (`srix-dump`/`srix-restore`), **file** (dump JSON/BIN);
 - **TUI interattiva** a schermo intero con apertura ASCII (chiavetta Coges 3D rotante e titolo grande animato), mini-menu animato TUI / Self-test / Esci, schermata di caricamento, menu statico ridisegnato e wizard guidato;
 - GUI CustomTkinter mantenuta come opzione nascosta (`--gui`), non più nel menu di avvio;
-- suite di test (`pytest`) con emulatore PN532/ACR122U, Proxmark3 e srix-tools.
+- suite di test (`pytest`) con emulatore PN532/ACR122U, ACR1552U/ACR1555U SRIX APDU, Proxmark3 e srix-tools.
 
 ## Avvio
 
@@ -42,7 +42,7 @@ Tema **dark rosso/nero cyberhacker** (palette 256 colori: nero, cremisi, rosso a
 - **LETTURA**: avvio guidato, leggi tag (dump completo, salvataggio automatico in `dumps/`), leggi intervallo di blocchi, carica dump, salva dump.
 - **ANALISI**: analisi legacy MyKey (credito, key ID, OTP, vendor, session key, storico, Lock ID, verdetto), mappa blocchi, brute-force checksum, diff tra due dump, codifica credito.
 - **SCRITTURA**: patch credito con anteprima (form credito/data) e scelta applica al tag / salva dump patchato offline / torna; applica patch già calcolata; salva dump patchato offline; scrivi blocco singolo con backup e readback; verifica tag contro dump; ripristino dump sul tag; tear plan.
-- **BACKEND**: connetti/cambia (PC/SC ACR122U, libnfc, Proxmark3, file), info lettore/tag, disconnetti.
+- **BACKEND**: connetti/cambia (PC/SC ACR122U / ACR1552U / ACR1555U, libnfc, Proxmark3, file), info lettore/tag, disconnetti.
 - **SISTEMA**: elenco backup in `dumps/`, self-test, log completo, guida rapida, esci.
 - Dialoghi modali: elenchi a scelta con descrizione, moduli a più campi con validazione, conferme Sì/No, report scrollabili e file picker.
 - Richiede un terminale interattivo (tty), minimo 80x24 caratteri; su Windows abilita VT e UTF-8, su POSIX Raw mode + ripristino terminale in uscita. Animazioni disattivabili con `--no-anim`, `MYKEY_KILLER_NO_ANIM=1` (fallback storico `MYKEY_STUDIO_NO_ANIM=1`).
@@ -62,7 +62,7 @@ src/mykey_killer/
   launcher.py          apertura animata, mini-menu TUI/Self-test/Esci, loading e dispatch
   __main__.py          entry point python -m mykey_killer
 tests/                 pytest (core, backends con mock, CLI interna, TUI/launcher/animazioni)
-docs/                  protocollo, procedura dump, stato Lock ID, K4U protocol
+docs/                  protocollo, procedura dump, lettori NFC consigliati, stato Lock ID, K4U protocol
 dumps/                 locale, ignorato da git (mai committare dump/chiavi)
 ```
 
@@ -80,7 +80,7 @@ Requisiti per backend:
 
 | Backend | Requisiti |
 |---|---|
-| `pcsc` | pyscard + driver lettore (ACS `acsdrv` su Windows, `pcscd` + `libpcsclite` su Linux) + ACR122U |
+| `pcsc` | pyscard + driver lettore (ACS `acsdrv` su Windows, `pcscd` + `libpcsclite` su Linux) + ACR122U (PN532 raw) oppure ACR1552U / ACR1555U (SRIX4K pseudo-APDU native) |
 | `libnfc` | `srix-dump`, `srix-read`, `srix-restore` nel PATH ([nfc-srix-tools](https://github.com/giacomoferretti/nfc-srix-tools)) |
 | `pm3` | client Proxmark3 Iceman (`pm3` o `--pm3 <path>`, `--pm3-port COM5` / `/dev/ttyACM0`) |
 | `file` | solo dump JSON/BIN |

@@ -484,7 +484,7 @@ class TuiApp:
                 MenuItem("tearplan", "Tear plan (simulazione)", "Genera il piano di tearing manuale del contatore con criterio di successo/fallimento.", self.action_tearplan, "J", "⚡"),
             ]),
             ("BACKEND", [
-                MenuItem("connect", "Connetti / cambia", "PC/SC (ACR122U), libnfc (srix-dump/srix-restore), Proxmark3 (hf 14b), file di dump.", self.action_connect, "C", "◉"),
+                MenuItem("connect", "Connetti / cambia", "PC/SC (ACR122U / ACR1552U / ACR1555U), libnfc (srix-dump/srix-restore), Proxmark3 (hf 14b), file di dump.", self.action_connect, "C", "◉"),
                 MenuItem("info", "Info lettore / tag", "Mostra info backend (firmware, trasporto, ATR, UID).", self.action_info, "I", "ⓘ"),
                 MenuItem("disconnect", "Disconnetti", "Chiude la connessione al backend corrente.", self.action_disconnect, "N", "⏻"),
             ]),
@@ -560,11 +560,11 @@ class TuiApp:
         pad1 = max(1, w - 2 - vis_len(grad) - vis_len(right_txt) - 2)
         row1 = f" {grad}{' ' * pad1}{C_DIM}{right_txt}{RESET} "
         if w < 96:
-            sub = " ◈ COGES MyKey · ACR122U · PN532 · Proxmark3 · libnfc · dump/analisi/patch"
+            sub = " ◈ COGES MyKey · ACR122U/1552U/1555U · Proxmark3 · libnfc · dump/analisi/patch"
             if vis_len(sub) > w - 4:
-                sub = " ◈ COGES MyKey · ACR122U · PN532 · Proxmark3 · dump/analisi/patch"
+                sub = " ◈ COGES MyKey · PC/SC · Proxmark3 · libnfc · dump/analisi/patch"
         else:
-            sub = " ◈ COGES MyKey toolkit · ACR122U / PN532 · Proxmark3 · libnfc · dump / analisi / patch credito"
+            sub = " ◈ COGES MyKey · ACR122U/ACR1552U/ACR1555U · Proxmark3 · libnfc · dump/analisi/patch"
         row2 = f"{C_TEXT}{sub}{RESET}"
         bottom = self._border_line(w, tick + 2, ("╚", "╝"), "═", dots=" ◈ ◈ ◈ ")
         return [
@@ -2119,12 +2119,12 @@ class TuiApp:
         idx = self._choice(
             "Connessione backend",
             [
-                ("PC/SC · ACR122U (PN532 diretto)", "pyscard + lettore ACR122U; parla col PN532 via pseudo-APDU"),
+                ("PC/SC · ACR122U / ACR1552U / ACR1555U", "pyscard + lettore PC/SC: PN532 diretto su ACR122U, pseudo-APDU SRIX4K su ACR1552U/ACR1555U"),
                 ("libnfc · nfc-srix-tools", "srix-dump / srix-restore nel PATH"),
                 ("Proxmark3 · Iceman", "hf 14b info / rdbl / wrbl via client pm3"),
                 ("File · dump JSON/BIN", "Nessun hardware: legge un dump e simula la scrittura su .working.json"),
             ],
-            desc="Scegli il backend da usare. Per chiavi reali su Windows/ACR122U usa PC/SC.",
+            desc="Scegli il backend da usare. Per chiavi reali su Windows/ACR122U/ACR1552U/ACR1555U usa PC/SC.",
         )
         if idx is None:
             return
@@ -2140,7 +2140,7 @@ class TuiApp:
             if not readers:
                 self._alert(
                     "Nessun lettore PC/SC",
-                    "Nessun lettore trovato.\n\nControlla che l'ACR122U sia collegato, che il driver ACS sia installato e che il servizio PC/SC (pcscd su Linux) sia attivo.",
+                    "Nessun lettore trovato.\n\nControlla che il lettore (ACR122U / ACR1552U / ACR1555U) sia collegato, che il driver ACS sia installato e che il servizio PC/SC (pcscd su Linux) sia attivo.",
                     "error",
                 )
                 return
@@ -2291,7 +2291,7 @@ class TuiApp:
             f"{C_DIM}MyKey Killer · SRIX4K/ST25TB04K · creato da eli6{RESET}",
             "",
             f"{C_YEL}{BOLD}Flusso tipico{RESET}",
-            " 1. C  Connetti / cambia backend  →  PC/SC (ACR122U)",
+            " 1. C  Connetti / cambia backend  →  PC/SC (ACR122U / ACR1552U / ACR1555U)",
             " 2. L  Leggi tag (dump completo)  →  salva automaticamente in dumps/",
             " 3. A  Analisi legacy MyKey       →  credito, Lock ID, storico, verdetto",
             " 4. P  Patch credito              →  calcola anteprima, poi applica o salva offline",
